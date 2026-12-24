@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+
+{% block title %}{{ t('noti.title') }} &bull; AirIndx{% endblock %}
+
+{% block content %}
+<div class="page-container">
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">🔔 {{ t('noti.title') }}</h1>
+      <p class="page-subtitle">{{ t('noti.subtitle') }}</p>
+    </div>
+
+    {% if notifications %}
+    <div class="form-actions">
+      <form action="{{ url_for('notifications_read_all') }}" method="POST">
+        <button type="submit" class="btn btn-ghost btn-sm">✓ {{ t('noti.mark_read') }}</button>
+      </form>
+      <form action="{{ url_for('notifications_clear') }}" method="POST">
+        <button type="submit" class="btn btn-ghost btn-sm">✕ {{ t('noti.clear') }}</button>
+      </form>
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- Simple Alert Preferences Bar -->
+  <section class="card-box prefs-card">
+    <form action="{{ url_for('notifications_save_prefs') }}" method="POST" class="prefs-bar">
+      <div class="prefs-title">⚙️ {{ t('noti.prefs.title') }}</div>
+      <div class="prefs-fields">
+        <label class="prefs-field">
+          <span>{{ t('noti.prefs.city') }}</span>
+          <input type="text" name="favorite_city" value="{{ user_prefs.favorite_city if user_prefs else 'Taungoo' }}" class="form-input" style="min-height: 36px;">
+        </label>
+        <label class="prefs-field">
+          <span>{{ t('noti.prefs.threshold') }}</span>
+          <input type="number" name="alert_threshold" min="25" max="300" value="{{ user_prefs.alert_threshold if user_prefs else 100 }}" class="form-input" style="min-height: 36px; width: 96px;">
+        </label>
+        <button type="submit" class="btn btn-primary btn-sm">{{ t('noti.prefs.save') }}</button>
+      </div>
+    </form>
+  </section>
+
+  {% if notifications %}
+  <div class="noti-list">
+    {% for n in notifications %}
+    <article class="card-box noti-item {% if not n.read %}is-unread{% endif %}">
+      <div class="noti-item-head">
+        <div class="noti-item-meta">
+          <span class="noti-aqi-dot" style="background: {{ n.color or '#059669' }};"></span>
+          <strong>{{ n.title }}</strong>
+          {% if n.kind == 'dataset' %}
+            <span class="badge badge-blue">{{ t('noti.source.dataset') }}</span>
+          {% else %}
+            <span class="badge badge-green">{{ t('noti.source.location') }}</span>
+          {% endif %}
+          {% if n.read %}
+            <span class="badge badge-gray">✓ {{ t('noti.seen') }}</span>
+          {% else %}
+            <span class="badge badge-info">New</span>
+          {% endif %}
+        </div>
+        <span class="text-small text-dim">{{ n.created_at }}</span>
+      </div>
+      <p class="noti-item-msg">{{ n.message }}</p>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <section class="card-box empty-state">
+    <p style="margin: 0;">{{ t('noti.empty') }}</p>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

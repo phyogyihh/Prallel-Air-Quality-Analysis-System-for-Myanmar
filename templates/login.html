@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="{{ current_locale }}">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ t('nav.login') }} &bull; AirIndx</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Myanmar:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/pages.css') }}">
+</head>
+<body class="auth-shell" style="--hero-image: url('{{ url_for('static', filename='images/university_campus.jpg') }}')">
+
+<div class="split-layout">
+  <!-- Left Column: Clean Environmental Platform Branding -->
+  <aside class="hero-side">
+    <div class="hero-top">
+      <img src="{{ url_for('static', filename='images/airindx_logo.png') }}" alt="AirIndx">
+      <div class="hero-top-text">
+        <h2>AirIndx</h2>
+        <span>{{ t('login.hero_subtitle') }}</span>
+      </div>
+    </div>
+
+    <div class="hero-bottom">
+      <h2 class="hero-title">{{ t('login.hero_title') }}</h2>
+      <p class="hero-desc">{{ t('login.hero_desc') }}</p>
+      <div class="hero-badges">
+        <span class="badge">🍃 {{ t('login.badge.epa') }}</span>
+        <span class="badge">⚡ {{ t('login.badge.parallel') }}</span>
+        <span class="badge">🇲🇲 {{ t('login.badge.gis') }}</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Right Column: Login & Registration Form -->
+  <main class="form-side">
+    <div class="auth-lang-bar">
+      {% include "partials/language_switcher.html" %}
+    </div>
+
+    <div class="auth-box">
+      <div class="auth-header">
+        <h1 id="authHeading">{{ t('login.title') }}</h1>
+        <p id="authSubheading">{{ t('login.subtitle') }}</p>
+      </div>
+
+      {% if error %}
+      <div class="notice stack-sm auth-notice" role="alert" aria-live="polite">
+        {{ error }}
+      </div>
+      {% endif %}
+
+      <!-- Login Form -->
+      <form id="formLogin" action="{{ url_for('login') }}" method="POST">
+        <input type="hidden" name="action" value="login">
+        <div class="form-stack">
+          <div class="form-field">
+            <label class="form-label" for="loginEmail">{{ t('login.field.email') }}</label>
+            <input type="email" id="loginEmail" name="email" required class="form-input" placeholder="{{ t('login.placeholder.email') }}">
+          </div>
+          <div class="form-field">
+            <label class="form-label" for="loginPassword">{{ t('login.field.password') }}</label>
+            <div class="password-field">
+              <input type="password" id="loginPassword" name="password" required class="form-input" placeholder="{{ t('login.placeholder.password') }}">
+              <button type="button" class="password-toggle" data-password-toggle aria-label="{{ t('login.show_password') }}" aria-pressed="false" aria-controls="loginPassword">
+                <svg class="icon-eye" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                  <circle cx="12" cy="12" r="3"></circle>
+                </svg>
+                <svg class="icon-eye-off is-hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path>
+                  <line x1="1" y1="1" x2="23" y2="23"></line>
+                </svg>
+              </button>
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary btn-block btn-lg auth-submit-btn">
+            <span>{{ t('login.button.sign_in') }}</span>
+            <span aria-hidden="true">&rarr;</span>
+          </button>
+        </div>
+
+        <div class="auth-switch-below">
+          <span>{{ t('login.no_account') }}</span>
+          <button type="button" class="auth-switch-link" onclick="switchAuth('register')">
+            {{ t('login.switch_to_register') }}
+          </button>
+        </div>
+      </form>
+
+      <!-- Register Form -->
+      <form id="formRegister" class="is-hidden" action="{{ url_for('login') }}" method="POST">
+        <input type="hidden" name="action" value="register">
+        <div class="form-stack">
+          <div class="form-field">
+            <label class="form-label" for="registerName">{{ t('login.field.username') }}</label>
+            <input type="text" id="registerName" name="username" required class="form-input" placeholder="{{ t('login.placeholder.name') }}">
+          </div>
+          <div class="form-field">
+            <label class="form-label" for="registerEmail">{{ t('login.field.email') }}</label>
+            <input type="email" id="registerEmail" name="email" required class="form-input" placeholder="{{ t('login.placeholder.email') }}">
+          </div>
+          <div class="form-field">
+            <label class="form-label" for="registerPassword">{{ t('login.field.password') }}</label>
+            <div class="password-field">
+              <input type="password" id="registerPassword" name="password" required class="form-input" placeholder="{{ t('login.placeholder.new_password') }}">
+              <button type="button" class="password-toggle" data-password-toggle aria-label="{{ t('login.show_password') }}" aria-pressed="false" aria-controls="registerPassword">
+                <svg class="icon-eye" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                  <circle cx="12" cy="12" r="3"></circle>
+                </svg>
+                <svg class="icon-eye-off is-hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path>
+                  <line x1="1" y1="1" x2="23" y2="23"></line>
+                </svg>
+              </button>
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary btn-block btn-lg auth-submit-btn">
+            <span>{{ t('login.button.register') }}</span>
+            <span aria-hidden="true">&rarr;</span>
+          </button>
+        </div>
+
+        <div class="auth-switch-below">
+          <span>{{ t('login.has_account') }}</span>
+          <button type="button" class="auth-switch-link" onclick="switchAuth('login')">
+            {{ t('login.switch_to_login') }}
+          </button>
+        </div>
+      </form>
+
+      <!-- 1-Click Demo Accounts -->
+      <div class="demo-bar">
+        <p class="text-small text-dim demo-hint">{{ t('login.demo.title') }}</p>
+        <div class="demo-actions">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="fillLogin('admin@airindx.dev', 'Password@123!')">
+            🛡️ {{ t('login.demo.admin') }} (admin@airindx.dev)
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="fillLogin('user@airindx.dev', 'User@123!')">
+            👤 {{ t('login.demo.user') }} (user@airindx.dev)
+          </button>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+  var authCopy = {
+    loginTitle: {{ t('login.title')|tojson }},
+    loginSubtitle: {{ t('login.subtitle')|tojson }},
+    registerTitle: {{ t('login.register_title')|tojson }},
+    registerSubtitle: {{ t('login.register_subtitle')|tojson }},
+    showLabel: {{ t('login.show_password')|tojson }},
+    hideLabel: {{ t('login.hide_password')|tojson }}
+  };
+
+  function switchAuth(tab) {
+    var isLogin = tab === 'login';
+    document.getElementById('formLogin').classList.toggle('is-hidden', !isLogin);
+    document.getElementById('formRegister').classList.toggle('is-hidden', isLogin);
+    document.getElementById('authHeading').textContent = isLogin ? authCopy.loginTitle : authCopy.registerTitle;
+    document.getElementById('authSubheading').textContent = isLogin ? authCopy.loginSubtitle : authCopy.registerSubtitle;
+  }
+
+  function fillLogin(email, pwd) {
+    switchAuth('login');
+    document.getElementById('loginEmail').value = email;
+    document.getElementById('loginPassword').value = pwd;
+  }
+
+  (function () {
+    var toggles = document.querySelectorAll('[data-password-toggle]');
+    for (var i = 0; i < toggles.length; i++) {
+      toggles[i].addEventListener('click', function () {
+        var wrapper = this.parentNode;
+        var input = wrapper ? wrapper.querySelector('input[type="password"], input[type="text"]') : null;
+        if (!input) return;
+
+        var wasVisible = input.type === 'text';
+        input.type = wasVisible ? 'password' : 'text';
+        this.setAttribute('aria-pressed', wasVisible ? 'false' : 'true');
+        this.setAttribute('aria-label', wasVisible ? authCopy.showLabel : authCopy.hideLabel);
+        var eye = this.querySelector('.icon-eye');
+        var eyeOff = this.querySelector('.icon-eye-off');
+        if (eye && eyeOff) {
+          eye.classList.toggle('is-hidden', !wasVisible);
+          eyeOff.classList.toggle('is-hidden', wasVisible);
+        }
+      });
+    }
+  })();
+</script>
+</body>
+</html>

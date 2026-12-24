@@ -1,0 +1,1108 @@
+{% extends "base.html" %}
+
+{% block title %}AirIndx — Myanmar Air Quality & Monitoring Stations{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="dashboard-viewport">
+  <!-- Left Block: Air Quality Information Panel -->
+  <div class="info-sidebar">
+    <div class="sidebar-header">
+      <div class="search-wrap">
+        <div class="search-input-wrap">
+          <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input type="search" id="township-search" placeholder="{{ t('dashboard.search.placeholder') }}" aria-label="{{ t('dashboard.search.placeholder') }}" autocomplete="off">
+        </div>
+        <div id="search-results" class="search-dropdown"></div>
+      </div>
+    </div>
+
+    <div class="sidebar-content">
+      <!-- Live AQI Hero Card -->
+      <div class="aqi-card">
+        <div class="aqi-city-title" id="display-city" data-raw-city="{{ report.city }}">{{ report.city }}</div>
+        <div class="aqi-sub-title" id="display-subtitle">{{ t('dashboard.subtitle') }}</div>
+        <div id="api-status-badge" class="mb-sm">
+          {% if report.is_mock %}
+            <span class="badge badge-gray" data-status="mock">● {{ report.api_source }}</span>
+          {% elif report.data_status == 'cached' %}
+            <span class="badge badge-blue" data-status="cached">● Cached &bull; {{ report.api_source }}</span>
+          {% elif report.is_fallback %}
+            <span class="badge badge-info" data-status="fallback">● Fallback &bull; {{ report.api_source }}</span>
+          {% else %}
+            <span class="badge badge-green" data-status="live">● Live &bull; {{ report.api_source }}</span>
+          {% endif %}
+        </div>
+        <div class="text-small text-dim mb-sm" id="aqi-last-updated-wrap">
+          {{ t('dashboard.last_updated') }}:
+          <strong id="display-last-updated" class="text-muted" data-iso="{{ report.last_updated_iso }}">{{ report.last_updated }} ({{ report.timezone or 'UTC+06:30' }})</strong>
+        </div>
+
+        <div class="aqi-circle-badge" id="aqi-circle" style="--aqi-color: {{ report.color }};">
+          <div class="aqi-num" id="display-aqi" style="--aqi-color: {{ report.color }};">{{ report.overall_aqi }}</div>
+          <div class="aqi-txt">{{ t('dashboard.panel.aqi') }}</div>
+        </div>
+
+        <div class="aqi-category-pill" id="display-category" style="--aqi-color: {{ report.color }};">
+          {{ report.category }}
+        </div>
+        <p class="text-small text-muted mt-sm">
+          {{ t('dashboard.panel.dominant') }} <strong id="display-dominant" class="text-main">{{ report.dominant_pollutant }}</strong>
+        </p>
+        <div class="aqi-card-actions">
+          <button type="button" id="btn-favorite-city" class="fav-pill {% if user_prefs and user_prefs.favorite_city|lower == report.city|lower %}is-fav{% endif %}" onclick="saveFavoriteCity()">
+            <span id="fav-star">{% if user_prefs and user_prefs.favorite_city|lower == report.city|lower %}★{% else %}☆{% endif %}</span>
+            <span id="fav-label">{% if user_prefs and user_prefs.favorite_city|lower == report.city|lower %}{{ t('dashboard.favorite.saved') }}{% else %}{{ t('dashboard.favorite.set') }}{% endif %}</span>
+          </button>
+          <a href="{{ url_for('compare_cities') }}" class="fav-pill">📊 {{ t('dashboard.compare_btn') }}</a>
+        </div>
+      </div>
+
+      <!-- Health Advisory -->
+      <div class="advisory-box" id="display-advisory">
+        <strong>{{ t('dashboard.panel.advisory') }}</strong><br>
+        <span>{{ report.advisory }}</span>
+      </div>
+
+      <!-- 24-Hour AQI Trend -->
+      <div class="section-label">{{ t('dashboard.panel.forecast') }}</div>
+      <div class="forecast-box">
+        <svg id="forecast-chart" viewBox="0 0 320 76" preserveAspectRatio="none" aria-label="24-hour AQI forecast"></svg>
+        <div class="forecast-axis" id="forecast-axis">
+          <span>Now</span><span>+6h</span><span>+12h</span><span>+18h</span><span>+24h</span>
+        </div>
+      </div>
+
+      <!-- 6 Pollutants Breakdown -->
+      <div class="section-label">{{ t('dashboard.panel.pollutants') }}</div>
+      <div class="pollutant-grid" id="pollutants-container">
+        {% for pol, val in report.concentrations.items() %}
+        <div class="pol-box">
+          <div class="p-title">{{ pol }} ({{ report.units[pol] }})</div>
+          <div class="p-val" id="val-{{ pol }}">{{ val }}</div>
+          <div class="p-sub" id="sub-{{ pol }}">Sub-Index: {{ report.sub_indices[pol] }}</div>
+        </div>
+        {% endfor %}
+      </div>
+
+      <!-- Geographic & Administrative Details -->
+      <div class="section-label">{{ t('dashboard.panel.station_info') }}</div>
+      <div class="advisory-box" id="geo-details">
+        {{ t('dashboard.panel.station_hint') }}
+      </div>
+    </div>
+  </div>
+
+  <!-- Right Block: Interactive Myanmar Map -->
+  <div class="map-block">
+    <svg id="map" role="img" aria-label="Myanmar Air Quality Map"></svg>
+
+    <!-- Top Right Map Toolbars -->
+    <div class="map-toolbar">
+      <label class="map-pill-toggle">
+        <input type="checkbox" id="toggle-heatmap">
+        <span>{{ t('dashboard.toggle.heatmap') }}</span>
+      </label>
+      <label class="map-pill-toggle">
+        <input type="checkbox" id="toggle-townships" checked>
+        <span>{{ t('dashboard.toggle.townships') }}</span>
+      </label>
+      <label class="map-pill-toggle">
+        <input type="checkbox" id="toggle-labels" checked>
+        <span>{{ t('dashboard.toggle.labels') }}</span>
+      </label>
+    </div>
+
+    <!-- Zoom Controls -->
+    <div class="zoom-box">
+      <button type="button" class="zoom-btn" id="zoom-in" title="Zoom in" aria-label="Zoom in">+</button>
+      <button type="button" class="zoom-btn" id="zoom-out" title="Zoom out" aria-label="Zoom out">&minus;</button>
+      <button type="button" class="zoom-btn" id="zoom-reset" title="Reset view" aria-label="Reset map view">&#8635;</button>
+    </div>
+
+    <!-- Live Location Daily Recommendation Toast -->
+    <div id="location-noti-toast" class="location-noti-toast is-hidden" role="status" aria-live="polite">
+      <div class="location-noti-head">
+        <strong id="location-noti-title">🔔 {{ t('cluster.ai.daily_title') }}</strong>
+        <button type="button" class="noti-close" onclick="document.getElementById('location-noti-toast').classList.add('is-hidden')" aria-label="Close">&times;</button>
+      </div>
+      <p id="location-noti-msg" class="location-noti-msg"></p>
+      <a href="{{ url_for('notifications_page') }}" class="location-noti-link">{{ t('noti.view_all') }} &rarr;</a>
+    </div>
+  </div>
+
+  <div id="map-tooltip" class="map-tooltip"></div>
+</div>
+{% endblock %}
+
+{% block footer %}
+{# Full-bleed app layout #}
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="{{ url_for('static', filename='map/vendor/d3.min.js') }}"></script>
+<script src="{{ url_for('static', filename='map/vendor/topojson-client.min.js') }}"></script>
+<script src="{{ url_for('static', filename='map/data.js') }}"></script>
+
+<script>
+(function() {
+  "use strict";
+
+  if (!window.MMR_DATA || !window.d3 || !window.topojson) return;
+
+  var statesTopo = window.MMR_DATA.states;
+  var townshipsTopo = window.MMR_DATA.townships;
+
+  var stateFC = topojson.feature(statesTopo, statesTopo.objects.State_Region_Layer);
+  var townshipFC = topojson.feature(townshipsTopo, townshipsTopo.objects.test_myanmar);
+  var stateFeatures = stateFC.features;
+  var townshipFeatures = townshipFC.features;
+
+  var CURRENT_LOCALE = {{ current_locale|tojson }};
+  var ADVISORY_LABEL = {{ t('dashboard.panel.advisory')|tojson }};
+  var FAV_SET_LABEL = {{ t('dashboard.favorite.set')|tojson }};
+  var FAV_SAVED_LABEL = {{ t('dashboard.favorite.saved')|tojson }};
+  var CURRENT_FAV_CITY = {{ (user_prefs.favorite_city if user_prefs else 'Taungoo')|tojson }};
+  var ACTIVE_RAW_CITY = {{ report.city|tojson }};
+  var INITIAL_REPORT = {{ report|tojson }};
+  var REFRESH_INTERVAL_MS = {{ (dataset_meta.refresh_interval_ms if dataset_meta is defined and dataset_meta else 600000)|tojson }};
+  var UI_COPY = CURRENT_LOCALE === "my" ? {
+    myanmar: "မြန်မာ",
+    station: "လေထုတိုင်းတာရေး စခန်း",
+    stationLabel: "တိုင်းတာရေး စခန်း-",
+    township: "မြို့နယ်",
+    townshipLabel: "မြို့နယ်-",
+    district: "ခရိုင်",
+    districtLabel: "ခရိုင်-",
+    regionLabel: "တိုင်း/ပြည်နယ်-",
+    exactCoords: "တိကျသော တည်နေရာ-",
+    clickedCoords: "နှိပ်လိုက်သော တည်နေရာ-",
+    coords: "တည်နေရာ-",
+    area: "ဧရိယာ-",
+    location: "တည်နေရာ-",
+    clickedPos: "မြေပုံပေါ်မှ ရွေးချယ်ထားသော နေရာ",
+    geoCoord: "မြေပုံ တည်နေရာ",
+    directQuery: "မြေပုံမှ တိုက်ရိုက်စစ်ဆေးမှု",
+    stationAqi: "စခန်း AQI-",
+    callingApi: "⚡ ဒေတာ ရယူနေပါသည်...",
+    liveApi: "● တိုက်ရိုက် API •",
+    cachedApi: "● သိမ်းဆည်းထားသော (10m) •",
+    fallbackApi: "● အရန် API •",
+    mockFallback: "● အော့ဖ်လိုင်း နမူနာဒေတာ",
+    subIndex: "Sub-Index-",
+    noMatch: "ကိုက်ညီသော မြို့နယ်မရှိပါ"
+  } : {
+    myanmar: "Myanmar",
+    station: "Air Monitoring Station",
+    stationLabel: "Monitoring Station:",
+    township: "Township",
+    townshipLabel: "Township:",
+    district: "District",
+    districtLabel: "District:",
+    regionLabel: "State/Region:",
+    exactCoords: "Exact Coordinates:",
+    clickedCoords: "Clicked Coordinates:",
+    coords: "Coordinates:",
+    area: "Area:",
+    location: "Location:",
+    clickedPos: "Clicked Map Position",
+    geoCoord: "Geo Coordinate",
+    directQuery: "Direct Map Query",
+    stationAqi: "Station AQI:",
+    callingApi: "⚡ Loading AQI Data...",
+    liveApi: "● Live •",
+    cachedApi: "● Cached •",
+    fallbackApi: "● Fallback •",
+    mockFallback: "● Offline Mock Fallback",
+    subIndex: "Sub-Index:",
+    noMatch: "No matching townships"
+  };
+
+  var MYANMAR_NAMES = {
+    "Ayeyarwady": "ဧရာဝတီ",
+    "Ayeyarwady Region": "ဧရာဝတီတိုင်းဒေသကြီး",
+    "Bago": "ပဲခူး",
+    "Bago Region": "ပဲခူးတိုင်းဒေသကြီး",
+    "Bago Region (West)": "ပဲခူးတိုင်းဒေသကြီး (အနောက်)",
+    "Chin": "ချင်း",
+    "Chin State": "ချင်းပြည်နယ်",
+    "Kachin": "ကချင်",
+    "Kachin State": "ကချင်ပြည်နယ်",
+    "Kayah": "ကယား",
+    "Kayah State": "ကယားပြည်နယ်",
+    "Kayin": "ကရင်",
+    "Kayin State": "ကရင်ပြည်နယ်",
+    "Magway": "မကွေး",
+    "Magway Region": "မကွေးတိုင်းဒေသကြီး",
+    "Mandalay": "မန္တလေး",
+    "Mandalay Region": "မန္တလေးတိုင်းဒေသကြီး",
+    "Mon": "မွန်",
+    "Mon State": "မွန်ပြည်နယ်",
+    "Naypyitaw": "နေပြည်တော်",
+    "Naypyidaw": "နေပြည်တော်",
+    "Naypyidaw Union Territory": "နေပြည်တော် ပြည်ထောင်စုနယ်မြေ",
+    "Rakhine": "ရခိုင်",
+    "Rakhine State": "ရခိုင်ပြည်နယ်",
+    "Sagaing": "စစ်ကိုင်း",
+    "Sagaing Region": "စစ်ကိုင်းတိုင်းဒေသကြီး",
+    "Shan": "ရှမ်း",
+    "Shan State": "ရှမ်းပြည်နယ်",
+    "Shan State (North)": "ရှမ်းပြည်နယ် (မြောက်ပိုင်း)",
+    "Shan State (East)": "ရှမ်းပြည်နယ် (အရှေ့ပိုင်း)",
+    "Tanintharyi": "တနင်္သာရီ",
+    "Tanintharyi Region": "တနင်္သာရီတိုင်းဒေသကြီး",
+    "Yangon": "ရန်ကုန်",
+    "Yangon Region": "ရန်ကုန်တိုင်းဒေသကြီး",
+    "Taungoo": "တောင်ငူ",
+    "Taunggyi": "တောင်ကြီး",
+    "Mawlamyine": "မော်လမြိုင်",
+    "Pathein": "ပုသိမ်",
+    "Dawei": "ထားဝယ်",
+    "Myitkyina": "မြစ်ကြီးနား",
+    "Lashio": "လားရှိုး",
+    "Sittwe": "စစ်တွေ",
+    "Hpa-An": "ဘားအံ",
+    "Pyay": "ပြည်",
+    "Monywa": "မုံရွာ",
+    "Meiktila": "မိတ္ထီလာ",
+    "Hakha": "ဟားခါး",
+    "Loikaw": "လွိုင်ကော်",
+    "Pyin Oo Lwin": "ပြင်ဦးလွင်",
+    "Myeik": "မြိတ်",
+    "Pakokku": "ပခုက္ကူ",
+    "Hinthada": "ဟင်္သာတ",
+    "Kengtung": "ကျိုင်းတုံ",
+    "Kalay": "ကလေး",
+    "Bhamo": "ဗန်းမော်",
+    "Kawthaung": "ကော့သောင်း",
+    "Thandwe": "သံတွဲ",
+    "Thaton": "သထုံ",
+    "Katha": "ကသာ",
+    "Pinlebu": "ပင်လည်ဘူး"
+  };
+
+  function localizePlace(name) {
+    if (!name || CURRENT_LOCALE !== "my") return name;
+    var clean = String(name).trim();
+    if (MYANMAR_NAMES[clean]) return MYANMAR_NAMES[clean];
+    for (var key in MYANMAR_NAMES) {
+      if (key.toLowerCase() === clean.toLowerCase()) return MYANMAR_NAMES[key];
+    }
+    return name;
+  }
+
+  // Synchronized Monitoring Stations populated directly from Shared Live AQI Service (no hardcoded AQI!)
+  var monitoringStations = {{ (stations if stations is defined else [])|tojson }};
+
+  var svg = d3.select("#map");
+  var gZoom = svg.append("g").attr("class", "zoom-layer");
+  var gGraticule = gZoom.append("g").attr("class", "base");
+  var gStates = gZoom.append("g").attr("class", "states");
+  var gTownships = gZoom.append("g").attr("class", "townships");
+  var gLabels = gZoom.append("g").attr("class", "labels");
+  var gStations = gZoom.append("g").attr("class", "stations"); // Layer for station pins
+  
+  // Interactive Live Map Click Pin with animated pulse ripple and badge
+  var gClickPin = gZoom.append("g").attr("class", "click-pin").style("display", "none");
+  gClickPin.append("circle").attr("class", "pin-ripple").attr("stroke", "#0284C7").attr("stroke-width", 2).attr("fill", "none");
+  gClickPin.append("circle").attr("r", 10).attr("class", "station-halo").attr("stroke", "#0284C7").attr("stroke-width", 2).attr("fill", "rgba(2, 132, 199, 0.16)");
+  gClickPin.append("circle").attr("r", 4.5).attr("class", "station-core").attr("fill", "#0284C7");
+  
+  var pinBadge = gClickPin.append("g").attr("class", "click-pin-badge").attr("transform", "translate(0, -20)");
+  var pinBadgeRect = pinBadge.append("rect")
+    .attr("x", -70).attr("y", -13).attr("width", 140).attr("height", 22)
+    .attr("rx", 11).attr("fill", "rgba(255, 255, 255, 0.96)")
+    .attr("stroke", "#0284C7").attr("stroke-width", 1.2);
+  var pinBadgeText = pinBadge.append("text")
+    .attr("x", 0).attr("y", 0)
+    .attr("text-anchor", "middle").attr("dominant-baseline", "middle")
+    .attr("fill", "#0F172A").attr("font-size", "10px").attr("font-weight", "700")
+    .text("Taungoo");
+
+  function showClickPin(lon, lat, labelText) {
+    if (lon === undefined || lat === undefined) {
+      gClickPin.style("display", "none");
+      return;
+    }
+    var p = projection([lon, lat]);
+    if (p) {
+      gClickPin.style("display", "block").attr("transform", "translate(" + p[0] + "," + p[1] + ")");
+      if (labelText) {
+        pinBadgeText.text(labelText);
+        var textWidth = Math.max(90, labelText.length * 7.5 + 24);
+        pinBadgeRect.attr("x", -textWidth / 2).attr("width", textWidth);
+      }
+    }
+  }
+
+  var graticulePath = gGraticule.append("path").attr("class", "graticule");
+  var projection = d3.geoMercator();
+  var geoPath = d3.geoPath(projection);
+
+  var width = 0, height = 0;
+
+  // 1. Render States in ONE uniform, elegant color
+  var statePaths = gStates.selectAll("path.state")
+    .data(stateFeatures)
+    .join("path")
+    .attr("class", "state")
+    .on("mousemove", function(event, d) { showTooltip(event, localizePlace(d.properties.ST), d.properties.ST_RG); })
+    .on("mouseleave", hideTooltip)
+    .on("click", function(event, d) {
+      if (event.defaultPrevented) return;
+      event.stopPropagation();
+      handleLocationClick(event, { type: 'state', feature: d });
+    });
+
+  // 2. Render Townships (Directly Clickable & Inspectable)
+  var townshipPaths = gTownships.selectAll("path.township")
+    .data(townshipFeatures)
+    .join("path")
+    .attr("class", "township")
+    .on("mousemove", function(event, d) {
+      showTooltip(event, localizePlace(d.properties.TS), UI_COPY.district + ": " + localizePlace(d.properties.DT) + " • " + localizePlace(d.properties.ST_2 || d.properties.ST));
+    })
+    .on("mouseleave", hideTooltip)
+    .on("click", function(event, d) {
+      if (event.defaultPrevented) return;
+      event.stopPropagation();
+      handleLocationClick(event, { type: 'township', feature: d });
+    });
+
+  // 3. Render Region Labels
+  var labelData = stateFeatures.map(function(d) {
+    return { feature: d, centroid: d3.geoCentroid(d) };
+  });
+  var labels = gLabels.selectAll("text.region-label")
+    .data(labelData)
+    .join("text")
+    .attr("class", "region-label")
+    .text(function(d) { return localizePlace(d.feature.properties.ST); });
+
+  // 4. Render Monitoring Station Points (Pins) synchronized with Shared Live AQI Service
+  var stationElements = gStations.selectAll("g.station-group")
+    .data(monitoringStations, function(d) { return d.name; })
+    .join("g")
+    .attr("class", "station-group")
+    .attr("data-station", function(d) { return d.name; })
+    .on("mousemove", function(event, d) {
+      var pmTxt = (d.pm25 != null) ? (" • PM2.5 " + d.pm25 + " µg/m³") : "";
+      var srcNote = d.is_mock ? " [Offline Mock]" : "";
+      showTooltip(
+        event,
+        localizePlace(d.label),
+        UI_COPY.stationAqi + " " + d.aqi + pmTxt + " (" + localizePlace(d.region) + ")" + srcNote
+      );
+    })
+    .on("mouseleave", hideTooltip)
+    .on("click", function(event, d) {
+      if (event.defaultPrevented) return;
+      event.stopPropagation();
+      handleLocationClick(event, { type: 'station', station: d });
+    });
+
+  // Station Outer Halo
+  stationElements.append("circle")
+    .attr("class", "station-halo")
+    .attr("r", 9)
+    .attr("stroke", function(d) { return d.color; });
+
+  // Station Inner Core Dot
+  stationElements.append("circle")
+    .attr("class", "station-core")
+    .attr("r", 4.5)
+    .attr("fill", function(d) { return d.color; });
+
+  // Station Label
+  stationElements.append("text")
+    .attr("class", "station-label-text")
+    .attr("x", 10)
+    .attr("y", 3.5)
+    .text(function(d) { return localizePlace(d.label); });
+
+  function resizeMap() {
+    var container = document.querySelector(".map-block");
+    width = container.clientWidth;
+    height = container.clientHeight;
+
+    // Fixed steady framing on Myanmar inside the dedicated map block
+    projection.fitExtent([[24, 24], [Math.max(width - 24, 120), Math.max(height - 24, 120)]], stateFC);
+    graticulePath.attr("d", geoPath(d3.geoGraticule().step([5, 5])()));
+    statePaths.attr("d", geoPath);
+    townshipPaths.attr("d", geoPath);
+    
+    labels.attr("transform", function(d) {
+      var p = projection(d.centroid);
+      return p ? "translate(" + p[0] + "," + p[1] + ")" : "";
+    });
+
+    // Position Station Points
+    stationElements.attr("transform", function(d) {
+      var p = projection(d.coords);
+      return p ? "translate(" + p[0] + "," + p[1] + ")" : "";
+    });
+  }
+
+  var zoom = d3.zoom()
+    .scaleExtent([1, 20])
+    .on("zoom", function(event) { gZoom.attr("transform", event.transform); });
+
+  svg.call(zoom).on("dblclick.zoom", null);
+
+  // Direct Click Anywhere on Map Canvas
+  svg.on("click", function(event) {
+    if (event.defaultPrevented) return;
+    handleLocationClick(event, { type: 'canvas' });
+  });
+
+  function resetView() {
+    statePaths.classed("active", false);
+    townshipPaths.classed("selected", false);
+    stationElements.classed("active", false);
+    showClickPin(undefined, undefined);
+    svg.transition().duration(600).call(zoom.transform, d3.zoomIdentity);
+  }
+
+  var currentAbortController = null;
+  var isUnloading = false;
+  var activeSelection = {
+    type: "city",
+    cityName: ACTIVE_RAW_CITY || "Taungoo",
+    lat: INITIAL_REPORT && INITIAL_REPORT.lat != null ? INITIAL_REPORT.lat : undefined,
+    lon: INITIAL_REPORT && INITIAL_REPORT.lon != null ? INITIAL_REPORT.lon : undefined
+  };
+
+  window.addEventListener("beforeunload", function() {
+    isUnloading = true;
+    if (currentAbortController) currentAbortController.abort();
+  });
+  window.addEventListener("pagehide", function() {
+    isUnloading = true;
+    if (currentAbortController) currentAbortController.abort();
+  });
+
+  function escHtml(val) {
+    return String(val == null ? "" : val)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function renderStatusBadgeHtml(res, d) {
+    var src = escHtml((d && d.api_source) || (res && res.source) || "Offline Mock Fallback");
+    var isMock = Boolean((d && d.is_mock) || (res && res.is_mock));
+    var status = (d && d.data_status) || (res && res.data_status) || (isMock ? "mock" : "live");
+    var isFallback = Boolean((d && d.is_fallback) || (res && res.is_fallback));
+
+    // Never silently present mock data as live data!
+    if (isMock || status === "mock") {
+      return '<span class="badge badge-gray" data-status="mock">' + UI_COPY.mockFallback + '</span>';
+    }
+    if (status === "cached") {
+      return '<span class="badge badge-blue" data-status="cached">' + UI_COPY.cachedApi + ' ' + src + '</span>';
+    }
+    if (isFallback || status === "fallback") {
+      return '<span class="badge badge-info" data-status="fallback">' + UI_COPY.fallbackApi + ' ' + src + '</span>';
+    }
+    return '<span class="badge badge-green" data-status="live">' + UI_COPY.liveApi + ' ' + src + '</span>';
+  }
+
+  function findStationByName(name) {
+    if (!name) return null;
+    var norm = String(name).trim().toLowerCase().replace(/_/g, " ");
+    if (norm === "naypyitaw" || norm === "nay pyi taw") norm = "naypyidaw";
+    if (norm === "hpa an" || norm === "hpaan") norm = "hpa-an";
+    if (norm === "pyinoolwin") norm = "pyin oo lwin";
+    for (var i = 0; i < monitoringStations.length; i++) {
+      var st = monitoringStations[i];
+      if (st.name.toLowerCase() === norm || st.name.toLowerCase().replace(/-/g, " ") === norm) {
+        return st;
+      }
+    }
+    return null;
+  }
+
+  function syncStationPinVisuals() {
+    gStations.selectAll("g.station-group").each(function(d) {
+      var grp = d3.select(this);
+      grp.select("circle.station-halo").attr("stroke", d.color || "#10B981");
+      grp.select("circle.station-core").attr("fill", d.color || "#10B981");
+    });
+  }
+
+  // Unified Location Click Handler: Computes exact coordinates and directly calls live API
+  function handleLocationClick(event, context) {
+    var lon, lat;
+    if (context.customCoords) {
+      lon = context.customCoords[0];
+      lat = context.customCoords[1];
+    } else {
+      var p = d3.pointer(event, gZoom.node());
+      var coords = projection.invert(p); // [lon, lat]
+      if (!coords) return;
+      lon = coords[0];
+      lat = coords[1];
+    }
+
+    var cityName = "Taungoo";
+    var subtitle = "Myanmar";
+    var detailsHtml = "";
+
+    if (context.type === "station") {
+      var st = context.station;
+      cityName = st.name;
+      lon = st.coords[0];
+      lat = st.coords[1];
+      subtitle = UI_COPY.station + " • " + localizePlace(st.region);
+      detailsHtml = "<strong>" + UI_COPY.stationLabel + "</strong> " + localizePlace(st.label) + "<br>" +
+                    "<strong>" + UI_COPY.regionLabel + "</strong> " + localizePlace(st.region) + "<br>" +
+                    "<strong>" + UI_COPY.exactCoords + "</strong> " + lat.toFixed(4) + "°N, " + lon.toFixed(4) + "°E";
+      stationElements.classed("active", function(s) { return s === st; });
+      statePaths.classed("active", false);
+      townshipPaths.classed("selected", false);
+    } else if (context.type === "township") {
+      var tp = context.feature.properties;
+      cityName = tp.TS;
+      var stateName = tp.ST_2 || tp.ST;
+      subtitle = UI_COPY.township + " • " + localizePlace(tp.DT) + " " + UI_COPY.district + " • " + localizePlace(stateName);
+      detailsHtml = "<strong>" + UI_COPY.townshipLabel + "</strong> " + localizePlace(tp.TS) + " (" + (tp.TS_PCODE || "—") + ")<br>" +
+                    "<strong>" + UI_COPY.districtLabel + "</strong> " + localizePlace(tp.DT) + "<br>" +
+                    "<strong>" + UI_COPY.regionLabel + "</strong> " + localizePlace(stateName) + "<br>" +
+                    "<strong>" + UI_COPY.clickedCoords + "</strong> " + lat.toFixed(4) + "°N, " + lon.toFixed(4) + "°E<br>" +
+                    "<strong>" + UI_COPY.area + "</strong> " + Math.round(tp.Area || 0).toLocaleString() + " km²";
+      townshipPaths.classed("selected", function(t) { return t === context.feature; });
+      stationElements.classed("active", false);
+    } else if (context.type === "state") {
+      var sp = context.feature.properties;
+      cityName = sp.ST;
+      // Check if clicked coordinate hits a specific township within this state
+      var hitTownship = townshipFeatures.find(function(t) {
+        return (t.properties.ST || "").indexOf(sp.ST) === 0 && d3.geoContains(t, [lon, lat]);
+      });
+      if (hitTownship) {
+        var htp = hitTownship.properties;
+        cityName = htp.TS;
+        subtitle = UI_COPY.township + " • " + localizePlace(htp.DT) + " " + UI_COPY.district + " • " + localizePlace(sp.ST);
+        detailsHtml = "<strong>" + UI_COPY.townshipLabel + "</strong> " + localizePlace(htp.TS) + "<br>" +
+                      "<strong>" + UI_COPY.regionLabel + "</strong> " + localizePlace(sp.ST) + "<br>" +
+                      "<strong>" + UI_COPY.clickedCoords + "</strong> " + lat.toFixed(4) + "°N, " + lon.toFixed(4) + "°E";
+        townshipPaths.classed("selected", function(t) { return t === hitTownship; });
+      } else {
+        subtitle = localizePlace(sp.ST_RG || "Region") + " • " + UI_COPY.myanmar;
+        detailsHtml = "<strong>" + UI_COPY.regionLabel + "</strong> " + localizePlace(sp.ST) + "<br>" +
+                      "<strong>" + UI_COPY.clickedCoords + "</strong> " + lat.toFixed(4) + "°N, " + lon.toFixed(4) + "°E<br>" +
+                      "<strong>" + UI_COPY.area + "</strong> " + Math.round(sp.area_sqkm || 0).toLocaleString() + " km²";
+      }
+      statePaths.classed("active", function(s) { return s === context.feature; });
+      stationElements.classed("active", false);
+    } else {
+      // Direct click on SVG canvas / graticule / water within Myanmar boundaries
+      if (lon < 92 || lon > 102 || lat < 9.5 || lat > 28.5) return;
+      var hitT = townshipFeatures.find(function(t) { return d3.geoContains(t, [lon, lat]); });
+      if (hitT) {
+        cityName = hitT.properties.TS;
+        subtitle = UI_COPY.township + " • " + localizePlace(hitT.properties.ST_2 || hitT.properties.ST);
+        detailsHtml = "<strong>" + UI_COPY.townshipLabel + "</strong> " + localizePlace(hitT.properties.TS) + "<br>" +
+                      "<strong>" + UI_COPY.coords + "</strong> " + lat.toFixed(4) + "°N, " + lon.toFixed(4) + "°E";
+        townshipPaths.classed("selected", function(t) { return t === hitT; });
+      } else {
+        var hitS = stateFeatures.find(function(s) { return d3.geoContains(s, [lon, lat]); });
+        if (hitS) {
+          cityName = hitS.properties.ST;
+          subtitle = localizePlace(hitS.properties.ST_RG || "Region") + " • " + UI_COPY.myanmar;
+        } else {
+          cityName = UI_COPY.geoCoord;
+          subtitle = UI_COPY.directQuery + " • " + UI_COPY.myanmar;
+        }
+        detailsHtml = "<strong>" + UI_COPY.coords + "</strong> " + lat.toFixed(4) + "°N, " + lon.toFixed(4) + "°E<br><strong>" + UI_COPY.location + "</strong> " + UI_COPY.clickedPos;
+      }
+      stationElements.classed("active", false);
+    }
+
+    // Update Left Sidebar Info
+    var cityTitleEl = document.getElementById("display-city");
+    cityTitleEl.textContent = localizePlace(cityName);
+    cityTitleEl.setAttribute("data-raw-city", cityName);
+    document.getElementById("display-subtitle").textContent = subtitle;
+    document.getElementById("geo-details").innerHTML = detailsHtml;
+
+    activeSelection = {
+      type: context.type || "city",
+      cityName: cityName,
+      lat: lat,
+      lon: lon
+    };
+
+    if (window.history && window.history.replaceState && (context.type === "station" || context.type === "township")) {
+      var nextUrl = window.location.pathname + "?city=" + encodeURIComponent(cityName);
+      window.history.replaceState({ city: cityName }, "", nextUrl);
+    }
+
+    // Show Click Pin with Initial Loading Text
+    showClickPin(lon, lat, localizePlace(cityName) + " • ...");
+
+    // Fetch from Shared Live AQI Service
+    fetchAirQuality(cityName, lat, lon);
+  }
+
+  function fetchAirQuality(cityName, lat, lon, opts) {
+    var options = opts || {};
+    var isSilent = Boolean(options.silent);
+
+    if (currentAbortController) {
+      currentAbortController.abort();
+    }
+    currentAbortController = new AbortController();
+
+    var statusBadge = document.getElementById("api-status-badge");
+    if (statusBadge && !isSilent) {
+      statusBadge.innerHTML = '<span class="badge badge-info"><span class="spinner-dot"></span>' + UI_COPY.callingApi + '</span>';
+    }
+    if (!isSilent) {
+      document.getElementById("display-aqi").style.opacity = "0.35";
+    }
+
+    var url = '/api/aqi/' + encodeURIComponent(cityName);
+    var params = [];
+    if (lat !== undefined && lon !== undefined && lat !== null && lon !== null) {
+      params.push('lat=' + encodeURIComponent(lat));
+      params.push('lon=' + encodeURIComponent(lon));
+    }
+    if (isSilent) {
+      params.push('silent=1');
+    }
+    if (params.length > 0) {
+      url += '?' + params.join('&');
+    }
+
+    return fetch(url, { signal: currentAbortController.signal })
+      .then(function(r) { return r.json(); })
+      .then(function(res) {
+        document.getElementById("display-aqi").style.opacity = "1";
+        if (!res || !res.data) return null;
+        var d = res.data;
+        var color = d.color || '#10B981';
+        var resolvedCity = d.city || cityName;
+
+        var cityEl = document.getElementById("display-city");
+        cityEl.textContent = localizePlace(resolvedCity);
+        cityEl.setAttribute("data-raw-city", resolvedCity);
+        ACTIVE_RAW_CITY = resolvedCity;
+        updateFavButtonState();
+        renderForecastChart(d.forecast || [], color);
+        document.getElementById("display-aqi").textContent = d.overall_aqi;
+        document.getElementById("display-aqi").style.color = color;
+        document.getElementById("aqi-circle").style.borderColor = color;
+        document.getElementById("aqi-circle").style.boxShadow = "0 0 26px " + color + "55";
+
+        var catPill = document.getElementById("display-category");
+        catPill.textContent = d.category;
+        catPill.style.background = color + "22";
+        catPill.style.color = color;
+        catPill.style.borderColor = color + "55";
+
+        document.getElementById("display-dominant").textContent = d.dominant_pollutant;
+        document.getElementById("display-advisory").innerHTML =
+          "<strong>" + ADVISORY_LABEL + "</strong><br><span>" + escHtml(d.advisory) + "</span>";
+
+        if (statusBadge) {
+          statusBadge.innerHTML = renderStatusBadgeHtml(res, d);
+        }
+
+        var updatedEl = document.getElementById("display-last-updated");
+        if (updatedEl && (d.last_updated || res.last_updated)) {
+          var ts = d.last_updated || res.last_updated;
+          var tz = d.timezone || "UTC+06:30";
+          updatedEl.textContent = ts + " (" + tz + ")";
+          updatedEl.setAttribute("data-iso", d.last_updated_iso || res.last_updated_iso || "");
+        }
+
+        // Keep matching station marker synchronized with the exact same AQI & color
+        var matchedSt = findStationByName(resolvedCity);
+        if (matchedSt) {
+          matchedSt.aqi = d.overall_aqi;
+          matchedSt.color = color;
+          matchedSt.category = d.category;
+          matchedSt.api_source = d.api_source;
+          matchedSt.data_status = d.data_status;
+          matchedSt.is_mock = Boolean(d.is_mock);
+          if (d.concentrations && d.concentrations["PM2.5"] != null) {
+            matchedSt.pm25 = d.concentrations["PM2.5"];
+          }
+          syncStationPinVisuals();
+        }
+
+        // Update pin badge with result and matching color
+        var pinLon = (lon !== undefined && lon !== null) ? lon : d.lon;
+        var pinLat = (lat !== undefined && lat !== null) ? lat : d.lat;
+        if (pinLon !== undefined && pinLon !== null && pinLat !== undefined && pinLat !== null) {
+          showClickPin(pinLon, pinLat, localizePlace(resolvedCity) + " • AQI " + d.overall_aqi);
+          gClickPin.selectAll(".station-halo, .station-core").attr("stroke", color).attr("fill", color);
+          pinBadgeRect.attr("stroke", color);
+        }
+
+        // Show live location Daily Recommendation notification toast (skip noisy popup on silent background timer unless threshold alert)
+        if (d.daily_recommendation && (!isSilent || d.threshold_alert)) {
+          var toastEl = document.getElementById("location-noti-toast");
+          var toastTitle = document.getElementById("location-noti-title");
+          var toastMsg = document.getElementById("location-noti-msg");
+          if (toastEl && toastTitle && toastMsg) {
+            toastTitle.textContent = "🔔 " + localizePlace(resolvedCity) + " • AQI " + d.overall_aqi;
+            toastMsg.textContent = d.daily_recommendation;
+            toastEl.style.borderLeftColor = color;
+            toastEl.classList.remove("is-hidden");
+          }
+        }
+        var navBadge = document.getElementById("nav-noti-badge");
+        if (navBadge && typeof res.unread_noti_count === "number") {
+          navBadge.textContent = res.unread_noti_count;
+          navBadge.classList.toggle("is-hidden", res.unread_noti_count <= 0);
+        }
+
+        var concs = d.concentrations || {};
+        var subs = d.sub_indices || {};
+        for (var pol in concs) {
+          var vEl = document.getElementById("val-" + pol);
+          var sEl = document.getElementById("sub-" + pol);
+          if (vEl) vEl.textContent = concs[pol];
+          if (sEl) sEl.textContent = "Sub-Index: " + (subs[pol] || 0);
+        }
+        return res;
+      })
+      .catch(function(err) {
+        if (isUnloading || (err && err.name === 'AbortError')) return null;
+        document.getElementById("display-aqi").style.opacity = "1";
+        if (statusBadge) {
+          statusBadge.innerHTML = '<span class="badge badge-error">API Error - Retrying</span>';
+        }
+        return null;
+      });
+  }
+
+  // Tooltip
+  var tooltip = document.getElementById("map-tooltip");
+  function showTooltip(event, title, sub) {
+    tooltip.innerHTML = '<strong class="map-tooltip-title">' + title + '</strong><br><span class="map-tooltip-meta">' + sub + '</span>';
+    tooltip.classList.add("show");
+    tooltip.style.left = Math.min(window.innerWidth - 180, event.clientX + 14) + "px";
+    tooltip.style.top = Math.min(window.innerHeight - 80, event.clientY + 14) + "px";
+  }
+  function hideTooltip() { tooltip.classList.remove("show"); }
+
+  // Search logic
+  var searchInput = document.getElementById("township-search");
+  var searchDrop = document.getElementById("search-results");
+
+  searchInput.addEventListener("input", function() {
+    var q = this.value.trim().toLowerCase();
+    if (!q) { searchDrop.classList.remove("open"); return; }
+
+    var stationMatches = monitoringStations.filter(function(s) {
+      return s.name.toLowerCase().indexOf(q) !== -1 ||
+             (s.region && s.region.toLowerCase().indexOf(q) !== -1) ||
+             localizePlace(s.name).toLowerCase().indexOf(q) !== -1;
+    }).slice(0, 4);
+
+    var matches = townshipFeatures.filter(function(t) {
+      var p = t.properties;
+      return (p.TS && p.TS.toLowerCase().indexOf(q) !== -1) ||
+             (p.DT && p.DT.toLowerCase().indexOf(q) !== -1) ||
+             (p.ST && p.ST.toLowerCase().indexOf(q) !== -1);
+    }).slice(0, 6);
+
+    if (stationMatches.length === 0 && matches.length === 0) {
+      searchDrop.innerHTML = '<div class="search-empty">' + escHtml(UI_COPY.noMatch) + '</div>';
+      searchDrop.classList.add("open");
+      return;
+    }
+
+    var stationHtml = stationMatches.map(function(s) {
+      return '<button type="button" class="search-item" data-station-name="' + escHtml(s.name) + '">' +
+        '<span>📍 ' + escHtml(localizePlace(s.name)) + ' (AQI ' + s.aqi + ')</span>' +
+        '<small>' + escHtml(localizePlace(s.region)) + '</small>' +
+      '</button>';
+    }).join("");
+
+    var tsHtml = matches.map(function(t) {
+      var p = t.properties;
+      return '<button type="button" class="search-item" data-pcode="' + escHtml(p.TS_PCODE) + '">' +
+        '<span>' + escHtml(p.TS) + '</span>' +
+        '<small>' + escHtml(p.DT) + ' &bull; ' + escHtml(p.ST_2 || p.ST) + '</small>' +
+      '</button>';
+    }).join("");
+
+    searchDrop.innerHTML = stationHtml + tsHtml;
+    searchDrop.classList.add("open");
+  });
+
+  searchDrop.addEventListener("click", function(e) {
+    var stBtn = e.target.closest("[data-station-name]");
+    if (stBtn) {
+      var stName = stBtn.getAttribute("data-station-name");
+      var stObj = findStationByName(stName);
+      if (stObj) {
+        searchInput.value = localizePlace(stObj.name);
+        searchDrop.classList.remove("open");
+        handleLocationClick({ defaultPrevented: false }, {
+          type: "station",
+          station: stObj,
+          customCoords: stObj.coords
+        });
+        var pt = projection(stObj.coords);
+        if (pt) {
+          var stScale = 3.2;
+          svg.transition().duration(700).call(
+            zoom.transform,
+            d3.zoomIdentity.translate(width / 2 - stScale * pt[0], height / 2 - stScale * pt[1]).scale(stScale)
+          );
+        }
+      }
+      return;
+    }
+
+    var btn = e.target.closest("[data-pcode]");
+    if (!btn) return;
+    var pcode = btn.getAttribute("data-pcode");
+    var found = townshipFeatures.find(function(t) { return t.properties.TS_PCODE === pcode; });
+    if (found) {
+      searchInput.value = found.properties.TS;
+      searchDrop.classList.remove("open");
+      var centroid = d3.geoCentroid(found);
+      handleLocationClick({ defaultPrevented: false }, {
+        type: 'township',
+        feature: found,
+        customCoords: centroid
+      });
+
+      // Smoothly zoom in on the selected township
+      var bounds = geoPath.bounds(found);
+      var dx = bounds[1][0] - bounds[0][0];
+      var dy = bounds[1][1] - bounds[0][1];
+      var x = (bounds[0][0] + bounds[1][0]) / 2;
+      var y = (bounds[0][1] + bounds[1][1]) / 2;
+      var scale = Math.max(1, Math.min(8, 0.85 / Math.max(dx / width, dy / height)));
+      var translate = [width / 2 - scale * x, height / 2 - scale * y];
+      svg.transition().duration(750).call(
+        zoom.transform,
+        d3.zoomIdentity.translate(translate[0], translate[1]).scale(scale)
+      );
+    }
+  });
+
+  document.addEventListener("click", function(e) {
+    if (!e.target.closest(".search-input-wrap")) searchDrop.classList.remove("open");
+  });
+
+  function updateFavButtonState() {
+    var btn = document.getElementById("btn-favorite-city");
+    var star = document.getElementById("fav-star");
+    var lbl = document.getElementById("fav-label");
+    if (!btn || !star || !lbl) return;
+    var isFav = CURRENT_FAV_CITY && ACTIVE_RAW_CITY && CURRENT_FAV_CITY.toLowerCase() === ACTIVE_RAW_CITY.toLowerCase();
+    btn.classList.toggle("is-fav", !!isFav);
+    star.textContent = isFav ? "★" : "☆";
+    lbl.textContent = isFav ? FAV_SAVED_LABEL : FAV_SET_LABEL;
+  }
+
+  window.saveFavoriteCity = function() {
+    if (!ACTIVE_RAW_CITY) return;
+    fetch("/api/preferences", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ favorite_city: ACTIVE_RAW_CITY })
+    })
+    .then(function(r) { return r.json(); })
+    .then(function(res) {
+      if (res && res.ok) {
+        CURRENT_FAV_CITY = res.prefs.favorite_city;
+        updateFavButtonState();
+      }
+    }).catch(function() {});
+  };
+
+  function renderForecastChart(points, color) {
+    var svgEl = document.getElementById("forecast-chart");
+    if (!svgEl || !points || points.length < 2) return;
+    var w = 320, h = 76, pad = 6;
+    var vals = points.map(function(p) { return p.aqi || 0; });
+    var minV = Math.max(0, Math.min.apply(null, vals) - 8);
+    var maxV = Math.max(minV + 10, Math.max.apply(null, vals) + 8);
+    var coords = vals.map(function(v, i) {
+      var x = pad + (i / (vals.length - 1)) * (w - pad * 2);
+      var y = h - pad - ((v - minV) / (maxV - minV)) * (h - pad * 2);
+      return [x.toFixed(1), y.toFixed(1)];
+    });
+    var lineD = "M " + coords.map(function(c) { return c[0] + " " + c[1]; }).join(" L ");
+    var areaD = lineD + " L " + coords[coords.length - 1][0] + " " + (h - pad) + " L " + coords[0][0] + " " + (h - pad) + " Z";
+    svgEl.innerHTML =
+      '<path d="' + areaD + '" fill="' + color + '" fill-opacity="0.14"></path>' +
+      '<path d="' + lineD + '" fill="none" stroke="' + color + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path>';
+  }
+
+  var STATE_HEATMAP_COLORS = {{ (state_heatmap if state_heatmap is defined and state_heatmap else {})|tojson }};
+
+  function applyHeatmapFill() {
+    var heatmapEl = document.getElementById("toggle-heatmap");
+    var on = heatmapEl && heatmapEl.checked;
+    statePaths.style("fill", function(d) {
+      if (!on) return null;
+      return STATE_HEATMAP_COLORS[d.properties.ST] || "rgba(16, 185, 129, 0.16)";
+    });
+  }
+
+  var heatmapToggle = document.getElementById("toggle-heatmap");
+  if (heatmapToggle) {
+    heatmapToggle.addEventListener("change", applyHeatmapFill);
+  }
+
+  document.getElementById("toggle-townships").addEventListener("change", function(e) {
+    gTownships.classed("hidden", !e.target.checked);
+  });
+  document.getElementById("toggle-labels").addEventListener("change", function(e) {
+    gLabels.classed("hidden", !e.target.checked);
+  });
+
+  document.getElementById("zoom-in").addEventListener("click", function() {
+    svg.transition().duration(300).call(zoom.scaleBy, 1.5);
+  });
+  document.getElementById("zoom-out").addEventListener("click", function() {
+    svg.transition().duration(300).call(zoom.scaleBy, 1 / 1.5);
+  });
+  document.getElementById("zoom-reset").addEventListener("click", resetView);
+
+  resizeMap();
+  window.addEventListener("resize", resizeMap);
+
+  if (INITIAL_REPORT && Array.isArray(INITIAL_REPORT.forecast)) {
+    renderForecastChart(INITIAL_REPORT.forecast, INITIAL_REPORT.color || "#10B981");
+  }
+
+  // Respect ?city= URL parameter (or user's favorite city / server report.city) instead of hardcoding monitoringStations[0]
+  function initializeSelectedCity() {
+    var urlParams = new URLSearchParams(window.location.search);
+    var requestedCity = (urlParams.get("city") || ACTIVE_RAW_CITY || "").trim();
+    var targetStation = findStationByName(requestedCity) || findStationByName(ACTIVE_RAW_CITY);
+
+    if (targetStation) {
+      var stLon = targetStation.coords[0];
+      var stLat = targetStation.coords[1];
+      stationElements.classed("active", function(d) { return d.name === targetStation.name; });
+      document.getElementById("display-city").textContent = localizePlace(targetStation.name);
+      document.getElementById("display-city").setAttribute("data-raw-city", targetStation.name);
+      document.getElementById("display-subtitle").textContent = UI_COPY.station + " • " + localizePlace(targetStation.region);
+      document.getElementById("geo-details").innerHTML =
+        "<strong>" + UI_COPY.stationLabel + "</strong> " + escHtml(localizePlace(targetStation.label)) + "<br>" +
+        "<strong>" + UI_COPY.regionLabel + "</strong> " + escHtml(localizePlace(targetStation.region)) + "<br>" +
+        "<strong>" + UI_COPY.exactCoords + "</strong> " + Number(stLat).toFixed(4) + "°N, " + Number(stLon).toFixed(4) + "°E";
+
+      showClickPin(stLon, stLat, localizePlace(targetStation.label) + " • AQI " + targetStation.aqi);
+      gClickPin.selectAll(".station-halo, .station-core")
+        .attr("stroke", targetStation.color || "#10B981")
+        .attr("fill", targetStation.color || "#10B981");
+      pinBadgeRect.attr("stroke", targetStation.color || "#10B981");
+
+      activeSelection = {
+        type: "station",
+        cityName: targetStation.name,
+        lat: stLat,
+        lon: stLon
+      };
+      fetchAirQuality(targetStation.name, stLat, stLon, { silent: true });
+      return;
+    }
+
+    // Check if ?city= matches any of the 330+ Myanmar townships
+    if (requestedCity) {
+      var lowReq = requestedCity.toLowerCase();
+      var foundTownship = townshipFeatures.find(function(t) {
+        return t.properties && t.properties.TS && t.properties.TS.toLowerCase() === lowReq;
+      });
+      if (foundTownship) {
+        var centroid = d3.geoCentroid(foundTownship);
+        handleLocationClick({ defaultPrevented: false }, {
+          type: "township",
+          feature: foundTownship,
+          customCoords: centroid
+        });
+        return;
+      }
+
+      // Fallback for non-station named city (e.g. ?city=Bangkok)
+      activeSelection = {
+        type: "city",
+        cityName: requestedCity,
+        lat: undefined,
+        lon: undefined
+      };
+      fetchAirQuality(requestedCity, undefined, undefined, { silent: true });
+    }
+  }
+
+  // Automatic 10-minute refresh synchronizing all map station markers + active city without full page reload
+  var lastDashboardPoll = Date.now();
+  function refreshDashboardLive() {
+    lastDashboardPoll = Date.now();
+    var pRankings = fetch("/api/rankings", { headers: { "Accept": "application/json" } })
+      .then(function(r) { return r.ok ? r.json() : null; })
+      .then(function(payload) {
+        if (!payload || !Array.isArray(payload.stations)) return null;
+        var incomingByName = {};
+        payload.stations.forEach(function(st) {
+          incomingByName[st.name.toLowerCase()] = st;
+        });
+        monitoringStations.forEach(function(existing) {
+          var updated = incomingByName[existing.name.toLowerCase()];
+          if (updated) {
+            existing.aqi = updated.aqi;
+            existing.pm25 = updated.pm25;
+            existing.category = updated.category;
+            existing.color = updated.color;
+            existing.api_source = updated.api_source;
+            existing.data_status = updated.data_status;
+            existing.is_mock = Boolean(updated.is_mock);
+            existing.last_updated = updated.last_updated;
+            existing.last_updated_iso = updated.last_updated_iso;
+          }
+        });
+        if (payload.state_heatmap) {
+          STATE_HEATMAP_COLORS = payload.state_heatmap;
+          applyHeatmapFill();
+        }
+        syncStationPinVisuals();
+        return payload;
+      })
+      .catch(function() { return null; });
+
+    var pActive = fetchAirQuality(
+      activeSelection.cityName || ACTIVE_RAW_CITY || "Taungoo",
+      activeSelection.lat,
+      activeSelection.lon,
+      { silent: true }
+    );
+
+    return Promise.all([pRankings, pActive]);
+  }
+
+  window.DASHBOARD_REFRESH_INTERVAL_MS = REFRESH_INTERVAL_MS;
+  window.refreshDashboardLive = refreshDashboardLive;
+
+  initializeSelectedCity();
+
+  setInterval(refreshDashboardLive, REFRESH_INTERVAL_MS);
+
+  document.addEventListener("visibilitychange", function() {
+    if (!document.hidden && (Date.now() - lastDashboardPoll) >= REFRESH_INTERVAL_MS) {
+      refreshDashboardLive();
+    }
+  });
+})();
+</script>
+{% endblock %}

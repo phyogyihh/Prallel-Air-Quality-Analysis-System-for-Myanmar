@@ -1,0 +1,28 @@
+[
+  {
+    "id": 1,
+    "username": "admin",
+    "email": "admin@airindx.dev",
+    "password_hash": "5475fa2f99b6f2acb44364efe7162b6e4687d7a9991923bfc72c09b4fedc7f6e",
+    "salt": "180f46dfbac798eb8fe8399a045ae1d6",
+    "role": "admin",
+    "created_at": "2026-08-18T01:44:08.759765300+06:30"
+  },
+  {
+    "id": 2,
+    "username": "user",
+    "email": "user@airindx.dev",
+    "password_hash": "521d4f2aaa878a118e25cc0eb6350c7af33ee4d823620fd756be6f0c75635a20",
+    "salt": "7a814eb139318c71d034063b57a0a748",
+    "role": "user",
+    "created_at": "2026-08-18T01:44:08.760764700+06:30"
+  },
+  {
+    "id": 3,
+    "username": "PP",
+    "email": "p@gmail.com",
+    "password_hash": "68b25109ff528d78eaed8b2b42a05738b9fa3c27670850c45a70b97a16d37373",
+    "salt": "0178e8194a46d0523334bc5c55158742",
+    "role": "user"
+  }
+]

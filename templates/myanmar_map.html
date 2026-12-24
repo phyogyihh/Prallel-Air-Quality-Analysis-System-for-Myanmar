@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AirIndx - Myanmar Interactive Air Quality & Township Map</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Myanmar:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/myanmar-map.css') }}">
+</head>
+<body class="map-shell">
+  <svg id="map" role="img" aria-label="Interactive map of Myanmar"></svg>
+
+  <header class="topbar">
+    <a href="{{ url_for('air_quality_dashboard') }}" class="brand">
+      <img src="{{ url_for('static', filename='images/airindx_logo.png') }}" alt="AirIndx">
+      <div>
+        <h1>AirIndx Myanmar</h1>
+      </div>
+    </a>
+
+    <div class="search">
+      <div class="field">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
+        </svg>
+        <input id="search" type="search" placeholder="{{ t('map.search.placeholder') }}" aria-label="{{ t('map.search.placeholder') }}" autocomplete="off" spellcheck="false">
+      </div>
+      <div id="search-results" class="results" role="listbox"></div>
+    </div>
+
+    <div class="toolbar">
+      {% include "partials/language_switcher.html" %}
+      <label class="toggle" title="Show township boundaries">
+        <input type="checkbox" id="toggle-townships" aria-label="Show township boundaries" checked>
+        <span class="box"></span><span>{{ t('dashboard.toggle.townships') }}</span>
+      </label>
+      <label class="toggle" title="Show region labels">
+        <input type="checkbox" id="toggle-labels" aria-label="Show region labels" checked>
+        <span class="box"></span><span>{{ t('dashboard.toggle.labels') }}</span>
+      </label>
+      <a href="{{ url_for('air_quality_dashboard') }}" class="pill" aria-label="Open global dashboard">{{ t('map.back_dashboard') }}</a>
+    </div>
+  </header>
+
+  <aside id="panel" class="panel" aria-live="polite">
+    <div id="panel-body"></div>
+  </aside>
+
+  <div class="zoom-controls">
+    <button type="button" class="zbtn" id="zoom-in" title="Zoom in" aria-label="Zoom in">+</button>
+    <button type="button" class="zbtn" id="zoom-out" title="Zoom out" aria-label="Zoom out">−</button>
+    <button type="button" class="zbtn" id="zoom-reset" title="Reset View" aria-label="Reset map view">⟲</button>
+  </div>
+
+  <div id="tooltip" class="tooltip" role="tooltip"></div>
+
+  <!-- Scripts -->
+  <script src="{{ url_for('static', filename='map/vendor/d3.min.js') }}"></script>
+  <script src="{{ url_for('static', filename='map/vendor/topojson-client.min.js') }}"></script>
+  <script src="{{ url_for('static', filename='map/data.js') }}"></script>
+  <script>
+  (function () {
+    "use strict";
+
+    if (!window.MMR_DATA || !window.d3 || !window.topojson) {
+      document.getElementById("panel-body").innerHTML =
+        '<p class="lede">Map libraries or data failed to load from static/map.</p>';
+      return;
+    }
+
+    var statesTopo = window.MMR_DATA.states;
+    var townshipsTopo = window.MMR_DATA.townships;
+
+    var stateFC = topojson.feature(statesTopo, statesTopo.objects.State_Region_Layer);
+    var townshipFC = topojson.feature(townshipsTopo, townshipsTopo.objects.test_myanmar);
+    var stateFeatures = stateFC.features;
+    var townshipFeatures = townshipFC.features;
+
+    var palette = [
+      "#4e9ad6", "#f28e2b", "#e15759", "#76b7b2", "#59a14f",
+      "#edc948", "#b07aa1", "#ff9da7", "#9c755f", "#c4a35a",
+      "#8cd17d", "#5fb0c8", "#f1ce63", "#d37295", "#a0cbe8"
+    ];
+    var color = d3.scaleOrdinal()
+      .domain(stateFeatures.map(function (d) { return d.properties.ST; }))
+      .range(palette);
+
+    var numberFormat = new Intl.NumberFormat("en-US");
+    function fmt(n) { return numberFormat.format(Math.round(n)); }
+    function esc(value) {
+      return String(value == null ? "" : value)
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    }
+
+    var svg = d3.select("#map");
+    var gZoom = svg.append("g").attr("class", "zoom-layer");
+    var gGraticule = gZoom.append("g").attr("class", "base");
+    var gStates = gZoom.append("g").attr("class", "states");
+    var gTownships = gZoom.append("g").attr("class", "townships");
+    var gLabels = gZoom.append("g").attr("class", "labels");
+
+    var graticulePath = gGraticule.append("path").attr("class", "graticule");
+    var projection = d3.geoMercator();
+    var geoPath = d3.geoPath(projection);
+
+    var width = 0, height = 0, padRight = 24, mapCenterX = 0, mapCenterY = 0;
+    var selectedState = null;
+    var selectedTownship = null;
+
+    var statePaths = gStates.selectAll("path.state")
+      .data(stateFeatures)
+      .join("path")
+      .attr("class", "state")
+      .attr("fill", function (d) { return color(d.properties.ST); })
+      .on("mouseenter", function () { gStates.classed("hovering", true); })
+      .on("mousemove", function (event, d) { showTooltip(event, regionTooltip(d)); })
+      .on("mouseleave", function () { gStates.classed("hovering", false); hideTooltip(); })
+      .on("click", function (event, d) { event.stopPropagation(); selectRegion(d, true); });
+
+    var townshipPaths = gTownships.selectAll("path.township")
+      .data(townshipFeatures)
+      .join("path")
+      .attr("class", "township")
+      .on("mousemove", function (event, d) { showTooltip(event, townshipTooltip(d)); })
+      .on("mouseleave", hideTooltip)
+      .on("click", function (event, d) { event.stopPropagation(); focusTownship(d); });
+
+    var labelData = stateFeatures.map(function (d) {
+      return { feature: d, centroid: d3.geoCentroid(d) };
+    });
+    var labels = gLabels.selectAll("text.region-label")
+      .data(labelData)
+      .join("text")
+      .attr("class", "region-label")
+      .text(function (d) { return d.feature.properties.ST; });
+
+    function computeSizes() {
+      width = window.innerWidth;
+      height = window.innerHeight;
+      var desktop = width >= 1024;
+      padRight = desktop ? 410 : 24;
+      var padLeft = 24;
+      var padTop = desktop ? 100 : 110;
+      var padBottom = 28;
+      mapCenterX = padLeft + (width - padRight - padLeft) / 2;
+      mapCenterY = padTop + (height - padBottom - padTop) / 2;
+      return { left: padLeft, top: padTop, right: width - padRight, bottom: height - padBottom };
+    }
+
+    function render() {
+      var box = computeSizes();
+      projection.fitExtent([[box.left, box.top], [box.right, box.bottom]], stateFC);
+      graticulePath.attr("d", geoPath(d3.geoGraticule().step([5, 5])()));
+      statePaths.attr("d", geoPath);
+      townshipPaths.attr("d", geoPath);
+      labels.attr("transform", function (d) {
+        var p = projection(d.centroid);
+        return p ? "translate(" + p[0] + "," + p[1] + ")" : "";
+      });
+    }
+
+    var zoom = d3.zoom()
+      .scaleExtent([1, 22])
+      .on("zoom", function (event) { gZoom.attr("transform", event.transform); });
+
+    svg.call(zoom).on("dblclick.zoom", null);
+
+    function zoomToFeature(feature) {
+      var bounds = geoPath.bounds(feature);
+      if (!bounds || !isFinite(bounds[0][0])) return;
+      var dx = bounds[1][0] - bounds[0][0];
+      var dy = bounds[1][1] - bounds[0][1];
+      var cx = (bounds[0][0] + bounds[1][0]) / 2;
+      var cy = (bounds[0][1] + bounds[1][1]) / 2;
+      var availW = Math.max(120, width - padRight - 48);
+      var availH = Math.max(120, height - 150);
+      var k = Math.max(1, Math.min(16, 0.82 / Math.max(dx / availW, dy / availH)));
+      var transform = d3.zoomIdentity
+        .translate(mapCenterX - k * cx, mapCenterY - k * cy)
+        .scale(k);
+      svg.transition().duration(850).ease(d3.easeCubicOut).call(zoom.transform, transform);
+    }
+
+    function resetView() {
+      clearSelection();
+      renderOverview();
+      svg.transition().duration(650).ease(d3.easeCubicOut).call(zoom.transform, d3.zoomIdentity);
+    }
+
+    function belongsToState(township, stateName) {
+      var townState = township.properties.ST || "";
+      return townState.indexOf(stateName) === 0;
+    }
+
+    function townshipsOfState(stateName) {
+      return townshipFeatures.filter(function (t) { return belongsToState(t, stateName); });
+    }
+
+    function stateForTownship(township) {
+      var townState = township.properties.ST || "";
+      return stateFeatures.find(function (s) {
+        return townState.indexOf(s.properties.ST) === 0;
+      }) || null;
+    }
+
+    var townshipCountCache = new Map();
+    stateFeatures.forEach(function (s) {
+      townshipCountCache.set(s.properties.ST, townshipsOfState(s.properties.ST).length);
+    });
+
+    function selectRegion(feature, doZoom) {
+      selectedState = feature;
+      selectedTownship = null;
+      var name = feature.properties.ST;
+
+      statePaths
+        .classed("active", function (d) { return d === feature; })
+        .classed("muted", function (d) { return d !== feature; });
+      gStates.classed("has-active", true);
+
+      townshipPaths
+        .classed("in-region", function (d) { return belongsToState(d, name); })
+        .classed("selected", false);
+      gTownships.classed("has-active", true);
+
+      if (doZoom) zoomToFeature(feature);
+      renderRegion(feature);
+    }
+
+    function focusTownship(township) {
+      var state = stateForTownship(township);
+      if (state) selectRegion(state, false);
+      selectedTownship = township;
+      townshipPaths.classed("selected", function (d) { return d === township; });
+      zoomToFeature(township);
+      renderTownship(township, state);
+      closeSearch();
+    }
+
+    function clearSelection() {
+      selectedState = null;
+      selectedTownship = null;
+      statePaths.classed("active", false).classed("muted", false);
+      gStates.classed("has-active", false).classed("hovering", false);
+      townshipPaths.classed("in-region", false).classed("selected", false);
+      gTownships.classed("has-active", false);
+    }
+
+    var tooltip = document.getElementById("tooltip");
+    function showTooltip(event, html) {
+      tooltip.innerHTML = html;
+      tooltip.classList.add("show");
+      moveTooltip(event);
+    }
+
+    function moveTooltip(event) {
+      var gap = 16;
+      var rect = tooltip.getBoundingClientRect();
+      var x = event.clientX + gap;
+      var y = event.clientY + gap;
+      if (x + rect.width > window.innerWidth - 8) x = event.clientX - rect.width - gap;
+      if (y + rect.height > window.innerHeight - 8) y = event.clientY - rect.height - gap;
+      tooltip.style.left = Math.max(8, x) + "px";
+      tooltip.style.top = Math.max(8, y) + "px";
+    }
+
+    function hideTooltip() { tooltip.classList.remove("show"); }
+
+    function regionTooltip(feature) {
+      var p = feature.properties;
+      return '<div class="tooltip-title">' + esc(p.ST) + "</div>" +
+        '<div class="tooltip-meta">' + esc(p.ST_RG) + " · " + esc(p.ST_PCODE) + "</div>" +
+        '<div class="tooltip-hint">Click to view live AQI &amp; townships</div>';
+    }
+
+    function townshipTooltip(township) {
+      var p = township.properties;
+      return '<div class="tooltip-title">' + esc(p.TS) + "</div>" +
+        '<div class="tooltip-meta">District: ' + esc(p.DT) + "</div>" +
+        '<div class="tooltip-hint">Township Code: ' + esc(p.TS_PCODE) + "</div>";
+    }
+
+    var panelBody = document.getElementById("panel-body");
+
+    function renderOverview() {
+      var totalArea = d3.sum(stateFeatures, function (d) { return d.properties.area_sqkm || 0; });
+      var regionItems = stateFeatures.map(function (s) {
+        var p = s.properties;
+        return '<button class="region-item" data-region="' + esc(p.ST) + '">' +
+          '<span class="region-dot" style="--region-color:' + color(p.ST) + '"></span>' +
+          '<span class="ri-main"><b>' + esc(p.ST) + "</b><small>" + esc(p.ST_RG) + "</small></span>" +
+          '<span class="ri-area">' + fmt(p.area_sqkm) + " km²</span>" +
+        "</button>";
+      }).join("");
+
+      panelBody.innerHTML =
+        '<div class="eyebrow">Myanmar Air Monitor</div>' +
+        "<h2>States &amp; Regions</h2>" +
+        '<p class="lede">Click on any State/Region or search any of Myanmar\'s 330 townships to view real-time US-EPA AQI and pollution metrics.</p>' +
+        '<div class="stats">' +
+          '<div class="stat"><b>' + stateFeatures.length + "</b><span>States/Regions</span></div>" +
+          '<div class="stat"><b>' + townshipFeatures.length + "</b><span>Townships</span></div>" +
+          '<div class="stat"><b>' + fmt(totalArea) + "</b><span>Area km²</span></div>" +
+        "</div>" +
+        '<div class="section-title">Select State or Region</div>' +
+        '<div class="region-list">' + regionItems + "</div>";
+    }
+
+    function renderRegion(feature) {
+      var p = feature.properties;
+      var towns = townshipsOfState(p.ST);
+      var districts = d3.group(towns, function (t) { return t.properties.DT || "Unassigned"; });
+
+      var districtHtml = Array.from(districts).map(function (entry) {
+        var name = entry[0];
+        var list = entry[1];
+        var townButtons = list.map(function (t) {
+          return '<button class="town-item" data-township="' + esc(t.properties.TS_PCODE) + '">' +
+            esc(t.properties.TS) + "</button>";
+        }).join("");
+        return '<div class="district">' +
+          '<div class="district-head"><span>' + esc(name) + "</span><small>" + list.length + "</small></div>" +
+          '<div class="town-list">' + townButtons + "</div>" +
+        "</div>";
+      }).join("");
+
+      panelBody.innerHTML =
+        '<button class="back" data-action="overview">← All regions</button>' +
+        '<div class="eyebrow">' + esc(p.ST_RG) + "</div>" +
+        '<h2 class="region-color" style="--region-color:' + color(p.ST) + '">' + esc(p.ST) + "</h2>" +
+        '<div id="region-aqi-box" class="aqi-live-badge"><span class="aqi-live-label">Fetching real-time AQI...</span></div>' +
+        '<div class="stats">' +
+          '<div class="stat"><b>' + fmt(p.area_sqkm) + "</b><span>Area km²</span></div>" +
+          '<div class="stat"><b>' + towns.length + "</b><span>Townships</span></div>" +
+          '<div class="stat"><b>' + districts.size + "</b><span>Districts</span></div>" +
+        "</div>" +
+        '<div class="section-title">Districts &amp; Townships</div>' +
+        (districtHtml || '<p class="lede">No township records for this region.</p>');
+
+      // Fetch Live AQI from Flask API
+      fetch('/api/aqi/' + encodeURIComponent(p.ST))
+        .then(function(r){ return r.json(); })
+        .then(function(res){
+          if (!res || !res.data) return;
+          var d = res.data;
+          var box = document.getElementById('region-aqi-box');
+          if (box) {
+            box.style.setProperty("--aqi-color", d.color || "#38BDF8");
+            box.innerHTML =
+              '<div class="aqi-live-label">' + (d.is_mock ? 'Offline Mock Fallback • US EPA AQI' : 'Live US EPA AQI') + '</div>' +
+              '<div class="aqi-num-hero">' + d.overall_aqi + '</div>' +
+              '<div class="aqi-category">' + d.category + '</div>' +
+              '<div class="aqi-dominant muted-label">Dominant Pollutant: <b>' + d.dominant_pollutant + '</b></div>' +
+              '<a href="/?city=' + encodeURIComponent(p.ST) + '" class="dashboard-link">Open Full Dashboard &rarr;</a>';
+          }
+        })
+        .catch(function(err){});
+    }
+
+    function renderTownship(township, state) {
+      var p = township.properties;
+      var stateName = state ? state.properties.ST : (p.ST || "");
+
+      panelBody.innerHTML =
+        '<button class="back" data-action="back-region" data-st="' + esc(stateName) + '">← ' + esc(stateName) + "</button>" +
+        '<div class="eyebrow">Township · ' + esc(p.ST_2 || p.ST) + "</div>" +
+        "<h2>" + esc(p.TS) + "</h2>" +
+        '<div class="chips">' +
+          '<span class="chip">' + esc(p.TS_PCODE) + "</span>" +
+          '<span class="chip">' + esc(p.DT) + "</span>" +
+        "</div>" +
+        '<div id="town-aqi-box" class="aqi-live-badge"><span class="aqi-live-label">Fetching local AQI...</span></div>' +
+        '<div class="stats">' +
+          '<div class="stat"><b>' + fmt(p.Area) + "</b><span>Area km²</span></div>" +
+          '<div class="stat"><b>1</b><span>Township</span></div>' +
+          '<div class="stat"><b>' + esc((p.DT_PCODE || "").replace("MMR", "")) + "</b><span>District code</span></div>" +
+        "</div>" +
+        '<div class="section-title">Details</div>' +
+        '<div class="detail-list">' +
+          '<div class="detail-row"><span>State / Region</span><b>' + esc(p.ST_2 || p.ST) + "</b></div>" +
+          '<div class="detail-row"><span>District</span><b>' + esc(p.DT) + "</b></div>" +
+          '<div class="detail-row"><span>Township code</span><b>' + esc(p.TS_PCODE) + "</b></div>" +
+          '<div class="detail-row"><span>Area</span><b>' + fmt(p.Area) + " km²</b></div>" +
+        "</div>";
+
+      // Fetch Local AQI from Flask API
+      fetch('/api/aqi/' + encodeURIComponent(p.TS))
+        .then(function(r){ return r.json(); })
+        .then(function(res){
+          if (!res || !res.data) return;
+          var d = res.data;
+          var box = document.getElementById('town-aqi-box');
+          if (box) {
+            box.style.setProperty("--aqi-color", d.color || "#38BDF8");
+            box.innerHTML =
+              '<div class="aqi-live-label">Township AQI Estimate</div>' +
+              '<div class="aqi-num-hero">' + d.overall_aqi + '</div>' +
+              '<div class="aqi-category">' + d.category + '</div>' +
+              '<div class="aqi-dominant muted-label">PM2.5: <b>' + (d.concentrations['PM2.5'] || '—') + ' µg/m³</b></div>' +
+              '<a href="/?city=' + encodeURIComponent(p.TS) + '" class="dashboard-link">Open Full Dashboard &rarr;</a>';
+          }
+        })
+        .catch(function(err){});
+    }
+
+    panelBody.addEventListener("click", function (event) {
+      var actionButton = event.target.closest("[data-action]");
+      if (actionButton) {
+        var action = actionButton.getAttribute("data-action");
+        if (action === "overview") {
+          resetView();
+        } else if (action === "back-region") {
+          var stateName = actionButton.getAttribute("data-st");
+          var state = stateFeatures.find(function (s) { return s.properties.ST === stateName; });
+          if (state) selectRegion(state, true);
+        }
+        return;
+      }
+
+      var regionButton = event.target.closest("[data-region]");
+      if (regionButton) {
+        var name = regionButton.getAttribute("data-region");
+        var region = stateFeatures.find(function (s) { return s.properties.ST === name; });
+        if (region) selectRegion(region, true);
+        return;
+      }
+
+      var townButton = event.target.closest("[data-township]");
+      if (townButton) {
+        var code = townButton.getAttribute("data-township");
+        var town = townshipFeatures.find(function (t) { return t.properties.TS_PCODE === code; });
+        if (town) focusTownship(town);
+      }
+    });
+
+    var searchInput = document.getElementById("search");
+    var searchResults = document.getElementById("search-results");
+
+    function runSearch(query) {
+      var q = query.trim().toLowerCase();
+      if (!q) { closeSearch(); return; }
+
+      var matches = townshipFeatures.filter(function (t) {
+        var p = t.properties;
+        return [p.TS, p.DT, p.ST, p.ST_2, p.TS_PCODE].some(function (value) {
+          return String(value || "").toLowerCase().indexOf(q) !== -1;
+        });
+      }).slice(0, 8);
+
+      if (!matches.length) {
+        searchResults.innerHTML = '<div class="no-result">No townships found</div>';
+        searchResults.classList.add("open");
+        return;
+      }
+
+      searchResults.innerHTML = matches.map(function (t) {
+        var p = t.properties;
+        return '<button class="result" data-township="' + esc(p.TS_PCODE) + '">' +
+          "<span>" + esc(p.TS) + "</span>" +
+          "<small>" + esc(p.DT) + " · " + esc(p.ST_2 || p.ST) + "</small>" +
+        "</button>";
+      }).join("");
+      searchResults.classList.add("open");
+    }
+
+    function closeSearch() {
+      searchResults.classList.remove("open");
+      searchResults.innerHTML = "";
+    }
+
+    searchInput.addEventListener("input", function () { runSearch(searchInput.value); });
+    searchInput.addEventListener("keydown", function (event) {
+      if (event.key === "Enter") {
+        var first = searchResults.querySelector("[data-township]");
+        if (first) first.click();
+      } else if (event.key === "Escape") {
+        closeSearch();
+        searchInput.blur();
+      }
+    });
+
+    searchResults.addEventListener("click", function (event) {
+      var button = event.target.closest("[data-township]");
+      if (!button) return;
+      var code = button.getAttribute("data-township");
+      var town = townshipFeatures.find(function (t) { return t.properties.TS_PCODE === code; });
+      if (town) {
+        searchInput.value = town.properties.TS;
+        focusTownship(town);
+      }
+    });
+
+    document.addEventListener("click", function (event) {
+      if (!event.target.closest(".search")) closeSearch();
+    });
+
+    document.getElementById("toggle-townships").addEventListener("change", function (event) {
+      gTownships.classed("hidden", !event.target.checked);
+    });
+    document.getElementById("toggle-labels").addEventListener("change", function (event) {
+      gLabels.classed("hidden", !event.target.checked);
+    });
+
+    document.getElementById("zoom-in").addEventListener("click", function () {
+      svg.transition().duration(300).call(zoom.scaleBy, 1.6);
+    });
+    document.getElementById("zoom-out").addEventListener("click", function () {
+      svg.transition().duration(300).call(zoom.scaleBy, 1 / 1.6);
+    });
+    document.getElementById("zoom-reset").addEventListener("click", resetView);
+
+    render();
+    renderOverview();
+
+    var resizeTimer;
+    window.addEventListener("resize", function () {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(function () {
+        render();
+        svg.call(zoom.transform, d3.zoomIdentity);
+      }, 140);
+    });
+  })();
+  </script>
+</body>
+</html>

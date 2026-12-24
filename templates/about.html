@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+
+{% block title %}{{ t('about.title') }} &bull; AirIndx{% endblock %}
+
+{% block content %}
+<div class="page-container narrow">
+  <section class="page-hero">
+    <span class="page-eyebrow">{{ t('about.eyebrow') }}</span>
+    <h1 class="page-title">{{ t('about.hero_title') }}</h1>
+    <p>{{ t('about.hero_desc') }}</p>
+  </section>
+
+  <!-- Beautiful Image Showcase Slider -->
+  <section class="about-slider" aria-label="AirIndx Showcase">
+    <div class="about-slider-track" id="aboutSliderTrack">
+      <div class="about-slide">
+        <img src="{{ url_for('static', filename='images/1.jpg') }}" alt="AirIndx Air Quality Monitoring">
+        <div class="about-slide-overlay">
+          <span class="about-slide-tag">{{ t('about.eyebrow') }}</span>
+          <h2>{{ t('about.feature1.title') }}</h2>
+          <p>{{ t('about.feature1.desc') }}</p>
+        </div>
+      </div>
+
+      <div class="about-slide about-slide-accent">
+        <img src="{{ url_for('static', filename='images/1.jpg') }}" alt="Multicore Parallel Run" class="slide-img-soft">
+        <div class="about-slide-overlay">
+          <span class="about-slide-tag">⚡ {{ t('about.feature2.title') }}</span>
+          <h2>{{ t('about.feature2.title') }}</h2>
+          <p>{{ t('about.feature2.desc') }}</p>
+        </div>
+      </div>
+
+      <div class="about-slide about-slide-teal">
+        <img src="{{ url_for('static', filename='images/1.jpg') }}" alt="US-EPA Standards" class="slide-img-soft">
+        <div class="about-slide-overlay">
+          <span class="about-slide-tag">📊 {{ t('about.feature3.title') }}</span>
+          <h2>{{ t('about.feature3.title') }}</h2>
+          <p>{{ t('about.feature3.desc') }}</p>
+        </div>
+      </div>
+    </div>
+
+    <button type="button" class="slider-btn slider-prev" id="sliderPrev" aria-label="Previous slide">&#8249;</button>
+    <button type="button" class="slider-btn slider-next" id="sliderNext" aria-label="Next slide">&#8250;</button>
+
+    <div class="slider-dots" id="sliderDots" role="tablist" aria-label="Slide navigation">
+      <button type="button" class="slider-dot active" data-slide="0" aria-label="Slide 1"></button>
+      <button type="button" class="slider-dot" data-slide="1" aria-label="Slide 2"></button>
+      <button type="button" class="slider-dot" data-slide="2" aria-label="Slide 3"></button>
+    </div>
+  </section>
+
+  <div class="feature-grid">
+    <article class="card-box feature-card">
+      <h3>🗺️ {{ t('about.feature1.title') }}</h3>
+      <p>{{ t('about.feature1.desc') }}</p>
+    </article>
+
+    <article class="card-box feature-card">
+      <h3>⚡ {{ t('about.feature2.title') }}</h3>
+      <p>{{ t('about.feature2.desc') }}</p>
+    </article>
+
+    <article class="card-box feature-card">
+      <h3>📊 {{ t('about.feature3.title') }}</h3>
+      <p>{{ t('about.feature3.desc') }}</p>
+    </article>
+  </div>
+
+  <section class="card-box">
+    <h2 class="section-heading">{{ t('about.scale_title') }}</h2>
+    <div class="table-scroll">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>{{ t('about.table.range') }}</th>
+            <th>{{ t('about.table.category') }}</th>
+            <th>{{ t('about.table.advice') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>0 &ndash; 50</strong></td>
+            <td class="aqi-good-text"><strong>{{ t('aqi.category.good') }}</strong></td>
+            <td class="text-muted">{{ t('aqi.advisory.good') }}</td>
+          </tr>
+          <tr>
+            <td><strong>51 &ndash; 100</strong></td>
+            <td class="aqi-moderate-text"><strong>{{ t('aqi.category.moderate') }}</strong></td>
+            <td class="text-muted">{{ t('aqi.advisory.moderate') }}</td>
+          </tr>
+          <tr>
+            <td><strong>101 &ndash; 150</strong></td>
+            <td class="aqi-usg-text"><strong>{{ t('aqi.category.usg') }}</strong></td>
+            <td class="text-muted">{{ t('aqi.advisory.usg') }}</td>
+          </tr>
+          <tr>
+            <td><strong>151 &ndash; 200</strong></td>
+            <td class="aqi-unhealthy-text"><strong>{{ t('aqi.category.unhealthy') }}</strong></td>
+            <td class="text-muted">{{ t('aqi.advisory.unhealthy') }}</td>
+          </tr>
+          <tr>
+            <td><strong>201 &ndash; 300</strong></td>
+            <td class="aqi-very-unhealthy-text"><strong>{{ t('aqi.category.very_unhealthy') }}</strong></td>
+            <td class="text-muted">{{ t('aqi.advisory.very_unhealthy') }}</td>
+          </tr>
+          <tr>
+            <td><strong>301+</strong></td>
+            <td class="aqi-hazardous-text"><strong>{{ t('aqi.category.hazardous') }}</strong></td>
+            <td class="text-muted">{{ t('aqi.advisory.hazardous') }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+  (function () {
+    var track = document.getElementById("aboutSliderTrack");
+    var dots = document.querySelectorAll("#sliderDots .slider-dot");
+    var prevBtn = document.getElementById("sliderPrev");
+    var nextBtn = document.getElementById("sliderNext");
+    if (!track || !dots.length) return;
+
+    var current = 0;
+    var total = dots.length;
+    var timer = null;
+
+    function goTo(index) {
+      current = (index + total) % total;
+      track.style.transform = "translateX(-" + (current * 100) + "%)";
+      dots.forEach(function (d, i) {
+        d.classList.toggle("active", i === current);
+      });
+    }
+
+    function startAuto() {
+      stopAuto();
+      timer = setInterval(function () { goTo(current + 1); }, 5000);
+    }
+
+    function stopAuto() {
+      if (timer) clearInterval(timer);
+    }
+
+    prevBtn.addEventListener("click", function () { goTo(current - 1); startAuto(); });
+    nextBtn.addEventListener("click", function () { goTo(current + 1); startAuto(); });
+    dots.forEach(function (dot) {
+      dot.addEventListener("click", function () {
+        goTo(parseInt(this.getAttribute("data-slide"), 10));
+        startAuto();
+      });
+    });
+
+    startAuto();
+  })();
+</script>
+{% endblock %}

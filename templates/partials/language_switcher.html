@@ -1,0 +1,13 @@
+<form class="language-switcher" action="{{ url_for('set_language') }}" method="post" aria-label="{{ t('common.language') }}">
+    <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">
+    {% for choice in locale_choices %}
+    <button type="submit"
+            name="language"
+            value="{{ choice.code }}"
+            class="language-button{% if choice.code == current_locale %} is-active{% endif %}"
+            lang="{{ choice.code }}"
+            {% if choice.code == current_locale %}aria-current="true"{% endif %}>
+        {{ choice.label }}
+    </button>
+    {% endfor %}
+</form>

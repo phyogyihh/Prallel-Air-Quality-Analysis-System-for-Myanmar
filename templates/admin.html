@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+
+{% block title %}{{ t('admin.title') }} &bull; AirIndx{% endblock %}
+
+{% block content %}
+<div class="page-container">
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">{{ t('admin.title') }}</h1>
+      <p class="page-subtitle">{{ t('admin.subtitle') }}</p>
+    </div>
+    <span class="badge badge-green">{{ t('admin.badge') }}</span>
+  </div>
+
+  <section class="card-box table-card">
+    <h2 class="section-heading">{{ t('admin.section.nodes') }}</h2>
+    <div class="table-scroll">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Node ID</th>
+            <th>Network Endpoint</th>
+            <th>Assigned Cores</th>
+            <th>Status</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for node in nodes %}
+          <tr>
+            <td><strong>{{ node.id }}</strong></td>
+            <td class="text-muted">{{ node.host }}</td>
+            <td>{{ node.cores }} vCPUs</td>
+            <td>
+              {% if node.online %}
+              <span class="badge badge-green"><span class="status-dot"></span>Online</span>
+              {% else %}
+              <span class="badge badge-gray">Offline</span>
+              {% endif %}
+            </td>
+            <td>
+              <form action="{{ url_for('admin_toggle_node', node_id=node.id) }}" method="POST">
+                <button type="submit" class="btn btn-ghost btn-sm">{{ t('admin.action.toggle') }}</button>
+              </form>
+            </td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="5" class="empty-state">{{ t('admin.empty.nodes') }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card-box table-card">
+    <h2 class="section-heading">{{ t('admin.section.users') }}</h2>
+    <div class="table-scroll">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>{{ t('admin.table.username') }}</th>
+            <th>{{ t('admin.table.email') }}</th>
+            <th>{{ t('admin.table.role') }}</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for u in users %}
+          <tr>
+            <td class="text-dim">#{{ u.id }}</td>
+            <td><strong>{{ u.username }}</strong></td>
+            <td class="text-muted">{{ u.email }}</td>
+            <td>
+              {% if u.role == 'admin' %}
+              <span class="badge badge-green">Admin</span>
+              {% else %}
+              <span class="badge badge-blue">User</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if u.email|lower != session.get('user_email', '')|lower %}
+              <form action="{{ url_for('admin_toggle_user_role', user_id=u.id) }}" method="POST">
+                <button type="submit" class="btn btn-ghost btn-sm">{{ t('admin.action.role') }}</button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="5" class="empty-state">{{ t('admin.empty.users') }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card-box table-card">
+    <div class="row-between mb-sm">
+      <h2 class="section-heading" style="margin-bottom: 0;">{{ t('admin.jobs.title') }}</h2>
+      {% if jobs %}
+      <form action="{{ url_for('admin_clear_jobs') }}" method="POST">
+        <button type="submit" class="btn btn-ghost btn-sm">✕ {{ t('admin.jobs.clear') }}</button>
+      </form>
+      {% endif %}
+    </div>
+    <div class="table-scroll">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Algorithm</th>
+            <th>Rows</th>
+            <th>Serial</th>
+            <th>Parallel</th>
+            <th>Speedup</th>
+            <th>AQI</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for j in jobs %}
+          <tr>
+            <td class="text-dim">#{{ j.id }}</td>
+            <td><strong>{{ j.algorithm }}</strong></td>
+            <td>{{ j.total_rows }}</td>
+            <td>{{ j.serial_ms }} ms</td>
+            <td>{{ j.parallel_ms }} ms</td>
+            <td><span class="badge badge-green">{{ j.speedup }}x</span></td>
+            <td><strong>{{ j.combined_aqi }}</strong></td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="7" class="empty-state">{{ t('common.empty') }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}

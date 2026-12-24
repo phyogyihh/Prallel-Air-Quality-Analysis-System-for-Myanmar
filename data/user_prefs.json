@@ -1,0 +1,14 @@
+[
+  {
+    "id": 1,
+    "user_email": "user@airindx.dev",
+    "favorite_city": "Taungoo",
+    "alert_threshold": 100
+  },
+  {
+    "id": 2,
+    "user_email": "admin@airindx.dev",
+    "favorite_city": "mandalay",
+    "alert_threshold": 100
+  }
+]

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="{{ current_locale }}">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}AirIndx — Air Quality System{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Myanmar:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/pages.css') }}">
+  {% block extra_head %}{% endblock %}
+</head>
+<body class="app-shell">
+<a class="skip-link" href="#main-content">{{ t('nav.skip_to_content') }}</a>
+
+<header class="nav-header">
+  <a class="nav-brand" href="{{ url_for('air_quality_dashboard') }}">
+    <img src="{{ url_for('static', filename='images/airindx_logo.png') }}" alt="AirIndx Logo">
+    <span>AirIndx</span>
+  </a>
+
+  <nav class="nav-menu" aria-label="Primary navigation">
+    <a href="{{ url_for('air_quality_dashboard') }}" class="nav-item {% if request.endpoint == 'air_quality_dashboard' %}active{% endif %}">
+      {{ t('nav.dashboard') }}
+    </a>
+    <a href="{{ url_for('compare_cities') }}" class="nav-item {% if request.endpoint == 'compare_cities' %}active{% endif %}">
+      {{ t('nav.compare') }}
+    </a>
+    <a href="{{ url_for('parallel_dashboard') }}" class="nav-item {% if request.endpoint == 'parallel_dashboard' %}active{% endif %}">
+      {{ t('nav.cluster') }}
+    </a>
+    {% if session.get('user_email') %}
+    <a href="{{ url_for('notifications_page') }}" class="nav-item {% if request.endpoint == 'notifications_page' %}active{% endif %}">
+      🔔 {{ t('nav.notifications') }}
+      <span id="nav-noti-badge" class="nav-noti-badge {% if not unread_noti_count %}is-hidden{% endif %}">{{ unread_noti_count }}</span>
+    </a>
+    {% endif %}
+    {% if session.get('user_role') == 'admin' %}
+    <a href="{{ url_for('admin_panel') }}" class="nav-item {% if request.endpoint == 'admin_panel' %}active{% endif %}">
+      {{ t('nav.admin') }}
+    </a>
+    {% endif %}
+    <a href="{{ url_for('about_page') }}" class="nav-item {% if request.endpoint == 'about_page' %}active{% endif %}">
+      {{ t('nav.about') }}
+    </a>
+  </nav>
+
+  <div class="nav-actions">
+    {% include "partials/language_switcher.html" %}
+    {% if session.get('user_email') %}
+      <span class="badge badge-green">● {{ session.get('user_name', 'User') }}</span>
+      <a href="{{ url_for('logout') }}" class="btn btn-ghost btn-sm">{{ t('nav.logout') }}</a>
+    {% else %}
+      <a href="{{ url_for('login') }}" class="btn btn-primary btn-sm">{{ t('nav.login') }}</a>
+    {% endif %}
+  </div>
+</header>
+
+<main id="main-content">
+  {% block content %}{% endblock %}
+</main>
+
+{% block footer %}
+<footer class="app-footer">
+  <p>{{ t('footer.text') }}</p>
+</footer>
+{% endblock %}
+
+{% block extra_scripts %}{% endblock %}
+</body>
+</html>

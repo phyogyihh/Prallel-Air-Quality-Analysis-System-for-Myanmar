@@ -1,0 +1,227 @@
+{% extends "base.html" %}
+
+{% block title %}{{ t('compare.title') }} &bull; AirIndx{% endblock %}
+
+{% block content %}
+<div class="page-container">
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">📊 {{ t('compare.title') }}</h1>
+      <p class="page-subtitle">{{ t('compare.subtitle') }}</p>
+    </div>
+    <a href="{{ url_for('air_quality_dashboard') }}" class="btn btn-ghost btn-sm">{{ t('map.back_dashboard') }}</a>
+  </div>
+
+  <section class="card-box table-card">
+    <div class="row-between mb-sm" id="ranking-meta-bar">
+      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+        {% set ds_status = ranking_meta.dataset_status if ranking_meta else 'mock' %}
+        {% if ds_status == 'live' %}
+          <span id="ranking-status-badge" class="badge badge-green" data-status="live">● {{ t('compare.status.live') }}</span>
+        {% elif ds_status == 'cached' %}
+          <span id="ranking-status-badge" class="badge badge-blue" data-status="cached">● {{ t('compare.status.cached') }}</span>
+        {% elif ds_status == 'fallback' %}
+          <span id="ranking-status-badge" class="badge badge-info" data-status="fallback">● {{ t('compare.status.fallback') }}</span>
+        {% else %}
+          <span id="ranking-status-badge" class="badge badge-gray" data-status="mock">● {{ t('compare.status.mock') }}</span>
+        {% endif %}
+        <span class="badge badge-gray" id="ranking-count-badge">
+          {{ cities|length }} {{ t('compare.cities_count') }}
+        </span>
+      </div>
+
+      <div class="text-small text-muted" style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+        <span>
+          {{ t('compare.last_updated') }}:
+          <strong id="ranking-last-updated" class="text-main" data-iso="{{ ranking_meta.last_updated_iso if ranking_meta else '' }}">
+            {{ ranking_meta.last_updated if ranking_meta else '—' }} ({{ ranking_meta.timezone if ranking_meta else 'UTC+06:30' }})
+          </strong>
+        </span>
+        <span class="text-dim">&bull; {{ t('compare.auto_refresh') }}</span>
+      </div>
+    </div>
+
+    <div class="table-scroll">
+      <table class="data-table" id="ranking-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>{{ t('compare.col.city') }}</th>
+            <th>AQI</th>
+            <th>{{ t('about.table.category') }}</th>
+            <th>PM2.5</th>
+            <th>{{ t('compare.col.source') }}</th>
+            <th>{{ t('compare.col.visual') }}</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="ranking-tbody">
+          {% for c in cities %}
+          {% set city_key = 'city.' ~ c.city.lower().replace('-', '_').replace(' ', '_') %}
+          {% set localized_city = c.localized_city if c.localized_city is defined else t(city_key) %}
+          <tr data-city="{{ c.city }}" data-aqi="{{ c.overall_aqi }}" data-status="{{ c.data_status }}">
+            <td class="text-dim"><strong>{{ loop.index }}</strong></td>
+            <td>
+              <strong>{{ localized_city if localized_city != city_key else c.city }}</strong>
+              {% if c.region %}
+              <div class="text-small text-dim">{{ c.region }}</div>
+              {% endif %}
+            </td>
+            <td><strong style="color: {{ c.color }}; font-size: 1.05rem;">{{ c.overall_aqi }}</strong></td>
+            <td>
+              <span class="badge" style="background: {{ c.color }}18; color: {{ c.color }}; border-color: {{ c.color }}44;">
+                {{ c.category }}
+              </span>
+            </td>
+            <td class="text-muted">{{ c.concentrations.get('PM2.5', 0) }} µg/m³</td>
+            <td>
+              {% if c.is_mock %}
+                <span class="badge badge-gray" data-source-status="mock">● {{ c.api_source }}</span>
+              {% elif c.data_status == 'cached' %}
+                <span class="badge badge-blue" data-source-status="cached">● {{ c.api_source }}</span>
+              {% elif c.is_fallback %}
+                <span class="badge badge-info" data-source-status="fallback">● {{ c.api_source }}</span>
+              {% else %}
+                <span class="badge badge-green" data-source-status="live">● {{ c.api_source }}</span>
+              {% endif %}
+            </td>
+            <td style="min-width: 150px;">
+              <div class="compare-bar-track">
+                <div class="compare-bar-fill" style="width: {{ [c.overall_aqi / 2, 100]|min }}%; background: {{ c.color }};"></div>
+              </div>
+            </td>
+            <td>
+              <a href="{{ url_for('air_quality_dashboard', city=c.city) }}" class="btn btn-ghost btn-sm">
+                {{ t('compare.view_map') }} &rarr;
+              </a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+(function() {
+  "use strict";
+
+  var REFRESH_INTERVAL_MS = {{ (ranking_meta.refresh_interval_ms if ranking_meta else 600000)|tojson }};
+  var VIEW_MAP_LABEL = {{ t('compare.view_map')|tojson }};
+  var CITIES_COUNT_LABEL = {{ t('compare.cities_count')|tojson }};
+  var STATUS_LABELS = {
+    live: {{ t('compare.status.live')|tojson }},
+    cached: {{ t('compare.status.cached')|tojson }},
+    fallback: {{ t('compare.status.fallback')|tojson }},
+    mock: {{ t('compare.status.mock')|tojson }}
+  };
+  var STATUS_BADGE_CLASSES = {
+    live: "badge badge-green",
+    cached: "badge badge-blue",
+    fallback: "badge badge-info",
+    mock: "badge badge-gray"
+  };
+
+  function esc(val) {
+    return String(val == null ? "" : val)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function sourceBadgeHtml(cityItem) {
+    var cls = "badge badge-green";
+    var status = "live";
+    if (cityItem.is_mock) {
+      cls = "badge badge-gray";
+      status = "mock";
+    } else if (cityItem.data_status === "cached") {
+      cls = "badge badge-blue";
+      status = "cached";
+    } else if (cityItem.is_fallback) {
+      cls = "badge badge-info";
+      status = "fallback";
+    }
+    return '<span class="' + cls + '" data-source-status="' + status + '">● ' + esc(cityItem.api_source) + '</span>';
+  }
+
+  function renderRankings(payload) {
+    if (!payload || !Array.isArray(payload.cities)) return;
+
+    var statusEl = document.getElementById("ranking-status-badge");
+    if (statusEl) {
+      var st = payload.dataset_status || "mock";
+      statusEl.className = STATUS_BADGE_CLASSES[st] || STATUS_BADGE_CLASSES.mock;
+      statusEl.setAttribute("data-status", st);
+      statusEl.textContent = "● " + (STATUS_LABELS[st] || STATUS_LABELS.mock);
+    }
+
+    var countEl = document.getElementById("ranking-count-badge");
+    if (countEl) {
+      countEl.textContent = payload.cities.length + " " + CITIES_COUNT_LABEL;
+    }
+
+    var updatedEl = document.getElementById("ranking-last-updated");
+    if (updatedEl && payload.last_updated) {
+      updatedEl.textContent = payload.last_updated + " (" + (payload.timezone || "UTC+06:30") + ")";
+      updatedEl.setAttribute("data-iso", payload.last_updated_iso || "");
+    }
+
+    var tbody = document.getElementById("ranking-tbody");
+    if (!tbody) return;
+
+    tbody.innerHTML = payload.cities.map(function(c, idx) {
+      var aqi = Number(c.overall_aqi) || 0;
+      var color = esc(c.color || "#059669");
+      var barWidth = Math.min(aqi / 2, 100);
+      var pm25 = (c.concentrations && c.concentrations["PM2.5"] != null) ? c.concentrations["PM2.5"] : 0;
+      var displayName = c.localized_city || c.city;
+      var inspectUrl = c.inspect_url || ("/?city=" + encodeURIComponent(c.city));
+      var regionHtml = c.region ? '<div class="text-small text-dim">' + esc(c.region) + '</div>' : '';
+
+      return (
+        '<tr data-city="' + esc(c.city) + '" data-aqi="' + aqi + '" data-status="' + esc(c.data_status || "") + '">' +
+          '<td class="text-dim"><strong>' + (idx + 1) + '</strong></td>' +
+          '<td><strong>' + esc(displayName) + '</strong>' + regionHtml + '</td>' +
+          '<td><strong style="color: ' + color + '; font-size: 1.05rem;">' + aqi + '</strong></td>' +
+          '<td><span class="badge" style="background: ' + color + '18; color: ' + color + '; border-color: ' + color + '44;">' + esc(c.category) + '</span></td>' +
+          '<td class="text-muted">' + esc(pm25) + ' µg/m³</td>' +
+          '<td>' + sourceBadgeHtml(c) + '</td>' +
+          '<td style="min-width: 150px;"><div class="compare-bar-track"><div class="compare-bar-fill" style="width: ' + barWidth + '%; background: ' + color + ';"></div></div></td>' +
+          '<td><a href="' + esc(inspectUrl) + '" class="btn btn-ghost btn-sm">' + esc(VIEW_MAP_LABEL) + ' &rarr;</a></td>' +
+        '</tr>'
+      );
+    }).join("");
+  }
+
+  var lastClientPoll = Date.now();
+  function refreshCityRankings() {
+    lastClientPoll = Date.now();
+    return fetch("/api/rankings", { headers: { "Accept": "application/json" } })
+      .then(function(r) { return r.ok ? r.json() : null; })
+      .then(function(data) {
+        if (data) renderRankings(data);
+        return data;
+      })
+      .catch(function() { return null; });
+  }
+
+  window.RANKING_REFRESH_INTERVAL_MS = REFRESH_INTERVAL_MS;
+  window.refreshCityRankings = refreshCityRankings;
+
+  // Automatic refresh every 10 minutes (600,000 ms) without full page reload
+  setInterval(refreshCityRankings, REFRESH_INTERVAL_MS);
+
+  document.addEventListener("visibilitychange", function() {
+    if (!document.hidden && (Date.now() - lastClientPoll) >= REFRESH_INTERVAL_MS) {
+      refreshCityRankings();
+    }
+  });
+})();
+</script>
+{% endblock %}

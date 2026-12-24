@@ -1,0 +1,280 @@
+{% extends "base.html" %}
+
+{% block title %}Cluster Parallel Benchmark &bull; AirIndx{% endblock %}
+
+{% block content %}
+<div class="cluster-container">
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+    <div class="noti-stack" role="status" aria-live="polite">
+      {% for cat, msg in messages %}
+      <div class="noti-banner is-{{ cat }}">
+        <div class="noti-body">
+          <span class="noti-icon">
+            {% if cat == 'daily_noti' %}🔔{% elif cat == 'success' %}✅{% else %}⚠️{% endif %}
+          </span>
+          <div>
+            {% if cat == 'daily_noti' %}
+            <strong class="noti-title">{{ t('cluster.ai.daily_title') }}</strong>
+            {% endif %}
+            <p class="noti-text">{{ msg }}</p>
+          </div>
+        </div>
+        <button type="button" class="noti-close" onclick="this.parentElement.remove()" aria-label="Close notification">&times;</button>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  {% endwith %}
+
+  <div class="cluster-header">
+    <div>
+      <h1>{{ t('cluster.title') }}</h1>
+      <p>{{ t('cluster.subtitle') }}</p>
+    </div>
+    <div class="cluster-header-actions">
+      <span class="badge badge-green">● {{ online_workers }} Worker Nodes</span>
+      <span class="badge badge-blue">Workspace: {{ working_count }} rows</span>
+    </div>
+  </div>
+
+  <section class="card-box cluster-form-card">
+    <div class="step-label">{{ t('cluster.step1') }}</div>
+
+    <div class="data-options">
+      <form action="{{ url_for('cluster_fetch_live') }}" method="POST">
+        <button type="submit" class="data-option-btn">
+          <strong>⚡ {{ t('cluster.button.fetch_live') }}</strong>
+          <small>{{ t('cluster.button.fetch_live_desc') }}</small>
+        </button>
+      </form>
+
+      <form action="{{ url_for('cluster_load_sample') }}" method="POST">
+        <button type="submit" class="data-option-btn">
+          <strong>📂 {{ t('cluster.button.load_sample') }}</strong>
+          <small>{{ t('cluster.button.load_sample_desc') }}</small>
+        </button>
+      </form>
+
+      {% if working_count > 0 %}
+      <form action="{{ url_for('cluster_clear') }}" method="POST">
+        <button type="submit" class="data-option-btn is-danger">
+          <strong>✕ {{ t('cluster.button.clear') }}</strong>
+          <small>{{ t('cluster.button.clear_desc') }}</small>
+        </button>
+      </form>
+      {% endif %}
+    </div>
+
+    <details class="details-card">
+      <summary>{{ t('cluster.button.upload_summary') }}</summary>
+      <form action="{{ url_for('cluster_upload') }}" method="POST" enctype="multipart/form-data">
+        <div class="form-stack">
+          <div class="form-field">
+            <label class="form-label" for="csvFile">{{ t('cluster.upload.file') }}</label>
+            <input type="file" id="csvFile" name="csv_file" accept=".csv,.txt" class="form-input">
+          </div>
+          <div class="form-field">
+            <label class="form-label" for="datasetName">{{ t('cluster.dataset.name') }}</label>
+            <input type="text" id="datasetName" name="dataset_name" placeholder="Dataset Name (e.g. Taungoo_Readings.csv)" class="form-input">
+          </div>
+          <div class="form-field">
+            <label class="form-label" for="csvText">CSV Text (Optional)</label>
+            <textarea id="csvText" name="csv_text" rows="4" class="form-input" placeholder="Paste CSV text (Header: ts,city,pm25,pm10,o3,no2,so2,co or UCI semicolon format)..."></textarea>
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm">{{ t('cluster.button.upload') }}</button>
+        </div>
+      </form>
+    </details>
+
+    <div class="step-label">{{ t('cluster.step2') }}</div>
+    <form action="{{ url_for('cluster_run') }}" method="POST">
+      <div class="config-grid config-grid-4">
+        <div class="form-field">
+          <label class="form-label" for="computingMode">{{ t('cluster.field.mode') }}</label>
+          <select id="computingMode" name="mode" class="form-input" onchange="toggleChunksSelect(this.value)">
+            <option value="single" {% if last_run and last_run.mode == 'single' %}selected{% endif %}>{{ t('cluster.mode.single') }}</option>
+            <option value="parallel" {% if not last_run or last_run.mode != 'single' %}selected{% endif %}>{{ t('cluster.mode.parallel') }}</option>
+          </select>
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="algorithm">{{ t('cluster.field.algorithm') }}</label>
+          <select id="algorithm" name="algorithm" class="form-input">
+            <option value="aqi" selected>US-EPA AQI Calculation</option>
+            <option value="aggregate">Statistical Pollutant Aggregation</option>
+          </select>
+        </div>
+
+        <div class="form-field" id="chunksFieldWrap">
+          <label class="form-label" for="chunks">{{ t('cluster.field.chunks') }}</label>
+          <select id="chunks" name="chunks" class="form-input">
+            <option value="2">2 Concurrent Chunks</option>
+            <option value="4" selected>4 Concurrent Chunks</option>
+            <option value="8">8 Concurrent Chunks</option>
+          </select>
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-lg" {% if working_count == 0 %}disabled{% endif %}>
+          🚀 {{ t('cluster.button.run') }}
+        </button>
+      </div>
+    </form>
+  </section>
+
+  {% if last_run and last_run.ai_analysis %}
+  <section class="card-box ai-analyzer-card">
+    <div class="row-between mb-sm">
+      <h2 class="section-heading" style="margin-bottom: 0;">🤖 {{ t('cluster.ai.title') }}</h2>
+      <div class="form-actions">
+        <span class="badge badge-info">{{ last_run.ai_analysis.headline }}</span>
+        <a href="{{ url_for('cluster_export_csv') }}" class="btn btn-ghost btn-sm no-print">⬇ {{ t('cluster.export_csv') }}</a>
+        <button type="button" onclick="window.print()" class="btn btn-ghost btn-sm no-print">🖨 {{ t('cluster.print_pdf') }}</button>
+      </div>
+    </div>
+    <p class="ai-summary-text">{{ last_run.ai_analysis.analysis }}</p>
+    <div class="ai-metrics-row">
+      <div class="ai-metric-chip">
+        <span>{{ t('cluster.ai.dominant') }}</span>
+        <strong>{{ last_run.ai_analysis.dominant_pollutant }} ({{ last_run.ai_analysis.dominant_mean }} {{ last_run.ai_analysis.dominant_unit }})</strong>
+      </div>
+      <div class="ai-metric-chip">
+        <span>{{ t('cluster.ai.peak') }}</span>
+        <strong>{{ last_run.ai_analysis.peak_aqi }}</strong>
+      </div>
+      <div class="ai-metric-chip">
+        <span>{{ t('cluster.ai.unhealthy_pct') }}</span>
+        <strong>{{ last_run.ai_analysis.unhealthy_pct }}%</strong>
+      </div>
+    </div>
+    <div class="ai-daily-box">
+      <strong>🔔 {{ t('cluster.ai.daily_title') }}:</strong>
+      <span>{{ last_run.ai_analysis.daily_recommendation }}</span>
+    </div>
+  </section>
+  {% endif %}
+
+  {% if last_run %}
+  <section class="card-box table-card">
+    <h2 class="section-heading">Execution Benchmark &bull; {{ last_run.dataset_name }}</h2>
+    <p class="text-small text-muted">
+      Processed {{ last_run.total_rows }} rows across {{ last_run.n_chunks }} parallel chunks.
+    </p>
+
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-title">Speedup (S)</div>
+        <div class="kpi-num aqi-good-text">{{ last_run.speedup }}x</div>
+        <div class="kpi-sub">T_serial &divide; T_parallel</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">Efficiency (E)</div>
+        <div class="kpi-num accent-secondary">{{ (last_run.efficiency * 100)|round }}%</div>
+        <div class="kpi-sub">{{ last_run.n_chunks }} Processor Slices</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">Execution Time</div>
+        <div class="kpi-num">{{ last_run.parallel_ms }} ms</div>
+        <div class="kpi-sub">Sequential Baseline: {{ last_run.serial_ms }} ms</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">Calculated AQI</div>
+        <div class="kpi-num aqi-value" style="--aqi-color: {{ last_run.color }};">{{ last_run.combined_aqi }}</div>
+        <div class="kpi-sub">{{ last_run.category }}</div>
+      </div>
+    </div>
+
+    <div class="table-box">
+      <table class="benchmark-table">
+        <thead>
+          <tr>
+            <th>Chunk ID</th>
+            <th>Assigned Node</th>
+            <th>Rows Processed</th>
+            <th>Execution Time</th>
+            <th>Chunk AQI</th>
+            <th>Category</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in last_run.chunk_results %}
+          <tr>
+            <td><strong>#{{ r.chunk_id }}</strong></td>
+            <td><span class="badge badge-blue">{{ r.node_id }}</span></td>
+            <td>{{ r.rows_processed }} rows</td>
+            <td>{{ r.elapsed_ms }} ms</td>
+            <td><strong>{{ r.chunk_aqi }}</strong></td>
+            <td class="text-muted"><strong class="aqi-value" style="--aqi-color: {{ last_run.color }};">{{ r.category }}</strong></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="card-box">
+    <h3 class="section-heading">Serial vs. Parallel Historical Performance</h3>
+    <canvas id="jobHistoryChart" class="chart-canvas"></canvas>
+  </section>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+  function toggleChunksSelect(mode) {
+    var wrap = document.getElementById('chunksFieldWrap');
+    var sel = document.getElementById('chunks');
+    if (!wrap || !sel) return;
+    var isSingle = mode === 'single';
+    sel.disabled = isSingle;
+    wrap.style.opacity = isSingle ? '0.5' : '1';
+  }
+
+  document.addEventListener("DOMContentLoaded", function() {
+    var modeSel = document.getElementById('computingMode');
+    if (modeSel) toggleChunksSelect(modeSel.value);
+    fetch('/api/history')
+      .then(function(r) { return r.json(); })
+      .then(function(data) {
+        var ctx = document.getElementById('jobHistoryChart').getContext('2d');
+        new Chart(ctx, {
+          type: 'line',
+          data: {
+            labels: data.labels || ["Run 1", "Run 2", "Run 3"],
+            datasets: [
+              {
+                label: 'Serial Baseline (ms)',
+                data: data.serial_ms || [45, 82, 120],
+                borderColor: '#0D9488',
+                backgroundColor: 'rgba(13, 148, 136, 0.08)',
+                tension: 0.3,
+                fill: true
+              },
+              {
+                label: 'Parallel Cluster (ms)',
+                data: data.parallel_ms || [15, 26, 38],
+                borderColor: '#0284C7',
+                backgroundColor: 'rgba(2, 132, 199, 0.08)',
+                tension: 0.3,
+                fill: true
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            plugins: {
+              legend: { labels: { color: '#0F172A', font: { family: 'Inter' } } }
+            },
+            scales: {
+              x: { grid: { color: 'rgba(15, 23, 42, 0.06)' }, ticks: { color: '#64748B' } },
+              y: { grid: { color: 'rgba(15, 23, 42, 0.06)' }, ticks: { color: '#64748B' } }
+            }
+          }
+        });
+      })
+      .catch(function(err) {});
+  });
+</script>
+{% endblock %}
